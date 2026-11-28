@@ -49,6 +49,21 @@
     </form>
   </dialog>
 
+  <dialog id="output-dialog" aria-labelledby="output-title">
+    <header class="output-head">
+      <div class="output-heading">
+        <h2 id="output-title">Output</h2>
+        <p class="muted" id="output-sub"></p>
+      </div>
+      <div class="output-actions">
+        <span class="output-state muted" id="output-state"></span>
+        <button type="button" class="btn btn-ghost btn-small" id="output-copy">Copy</button>
+        <button type="button" class="btn btn-ghost btn-small" id="output-close">Close</button>
+      </div>
+    </header>
+    <pre id="output-log" tabindex="0"></pre>
+  </dialog>
+
   <template id="section-template">
     <article class="card">
       <header class="card-head">
@@ -60,14 +75,11 @@
       <div class="card-actions">
         <button type="button" class="btn btn-run" data-action="run">Run</button>
         <button type="button" class="btn btn-stop" data-action="stop">Stop</button>
+        <button type="button" class="btn btn-output" data-action="output" hidden>Output</button>
       </div>
       <p class="card-status" role="status" aria-live="polite"></p>
       <p class="card-live" hidden></p>
       <p class="card-last" hidden></p>
-      <details class="card-output" hidden>
-        <summary>Output</summary>
-        <pre></pre>
-      </details>
     </article>
   </template>
 </body>

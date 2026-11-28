@@ -231,22 +231,24 @@ summary:focus-visible {
   color: var(--muted);
 }
 
-.card-output summary {
-  cursor: pointer;
+/* The Output button: opens the log popup, so it is quieter than Run and Stop. */
+.btn-output {
+  border-color: var(--border);
+  background: transparent;
   color: var(--muted);
-  font-size: 0.88rem;
 }
 
-.card-output pre {
-  max-height: 260px;
-  overflow: auto;
-  margin: 8px 0 0;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: var(--code-bg);
-  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: pre-wrap;
-  word-break: break-all;
+.btn-output:hover { background: var(--code-bg); color: var(--text); }
+
+/* Shown when the last operation ended badly: the log is worth a look. */
+.btn-output.attention {
+  border-color: var(--err);
+  color: var(--err);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% { box-shadow: 0 0 0 4px rgb(196 53 53 / 22%); }
 }
 
 /* Buttons */
@@ -275,6 +277,13 @@ summary:focus-visible {
 
 .btn-ghost:hover { background: var(--code-bg); }
 
+/* A button of a dialog header: as quiet as it can be. */
+.btn-small {
+  min-width: 0;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
 .btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -294,6 +303,7 @@ summary:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation-duration: 2.4s; }
+  .btn-output.attention { animation: none; }
 }
 
 /* Run dialog */
@@ -325,6 +335,75 @@ dialog #run-desc { margin: -6px 0 14px; font-size: 0.92rem; }
 .card.attention {
   border-color: var(--stop);
   box-shadow: 0 0 0 2px var(--stop), var(--shadow);
+}
+
+/* The output popup: the log of the last operation, as wide as the screen allows. */
+
+#output-dialog {
+  width: min(1180px, calc(100vw - 40px));
+  max-width: none;
+  height: min(760px, calc(100vh - 48px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+#output-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#output-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+
+.output-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.output-heading h2 { margin: 0; }
+#output-sub { margin: 3px 0 0; font-size: 0.85rem; }
+
+.output-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.output-state { font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.output-state[data-state="succeeded"] { color: var(--ok); }
+.output-state[data-state="failed"],
+.output-state[data-state="timeout"] { color: var(--err); }
+.output-state[data-state="running"] { color: var(--warn); }
+
+#output-log {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 16px 20px 22px;
+  overflow: auto;
+  background: #0b0e11;          /* always a terminal, also in the light scheme */
+  color: #e6e9ed;
+  font: 13.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-color: #3a424c #0b0e11;
+}
+
+#output-log.empty { color: #7f8a97; }
+#output-log:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+
+@media (max-width: 600px) {
+  #output-dialog {
+    width: calc(100vw - 12px);
+    height: calc(100vh - 12px);
+  }
+  .output-head { align-items: flex-start; }
+  #output-log { font-size: 12.5px; }
 }
 
 fieldset {

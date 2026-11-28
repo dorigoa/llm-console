@@ -169,11 +169,7 @@ class SectionCard {
     const node = document.getElementById("section-template").content.firstElementChild.cloneNode(true);
     this.el = node;
     node.querySelector(".card-title").textContent = section.label;
-    // The engine's address with its port; the host's too when the engine is elsewhere.
-    const endpoint = section.endpoint;
-    node.querySelector(".card-host").textContent = !endpoint ? `${tab.label} · ${tab.host.address}`
-      : endpoint.startsWith(`${tab.host.address}:`) ? `${tab.label} · ${endpoint}`
-      : `${tab.label} · ${tab.host.address} · engine at ${endpoint}`;
+    node.querySelector(".card-host").textContent = this.hostText();
     const desc = node.querySelector(".card-desc");
     desc.textContent = section.description || "";
     desc.hidden = !section.description;
@@ -182,14 +178,16 @@ class SectionCard {
     this.statusEl = node.querySelector(".card-status");
     this.liveEl = node.querySelector(".card-live");
     this.lastEl = node.querySelector(".card-last");
-    this.outputEl = node.querySelector(".card-output");
-    this.preEl = node.querySelector(".card-output pre");
+    this.outputBtn = node.querySelector('[data-action="output"]');
+    this.outputText = "";
     const configured = section.can_run || section.can_stop;
     node.querySelector(".card-note").hidden = configured;
     this.statusEl.hidden = !configured;
+    this.outputBtn.hidden = !configured;
 
     this.runBtn.addEventListener("click", () => this.requestRun());
     this.stopBtn.addEventListener("click", () => this.start("stop"));
+    this.outputBtn.addEventListener("click", () => this.dialogs.output.open(this));
     this.refreshButtons();
   }
 
@@ -199,6 +197,15 @@ class SectionCard {
 
   get key() {
     return `${this.tab.id}/${this.section.id}`;
+  }
+
+  // The engine's address with its port; the host's too when the engine is elsewhere.
+  hostText() {
+    const endpoint = this.section.endpoint;
+    const { label, host } = this.tab;
+    return !endpoint ? `${label} · ${host.address}`
+      : endpoint.startsWith(`${host.address}:`) ? `${label} · ${endpoint}`
+      : `${label} · ${host.address} · engine at ${endpoint}`;
   }
 
   // The live line; live = null when the server has nothing (yet) for this section.
@@ -306,11 +313,17 @@ class SectionCard {
     const when = job.state === "running" ? `since ${timeOf(job.started_at)}` : timeOf(job.ended_at);
     this.setStatus(job.state, `${text} · ${when}`);
 
-    this.outputEl.hidden = false;
-    const atBottom = this.preEl.scrollHeight - this.preEl.scrollTop - this.preEl.clientHeight < 8;
-    this.preEl.textContent = job.output_tail || "(no output)";
-    if (atBottom) this.preEl.scrollTop = this.preEl.scrollHeight;
-    if (job.state === "failed" || job.state === "timeout") this.outputEl.open = true;
+    // The log goes to the Output popup: keep its text here, point at the button.
+    this.outputText = job.output_tail || "";
+    this.outputBtn.hidden = false;
+    if (job.state === "failed" || job.state === "timeout") {
+      this.outputBtn.classList.add("attention");
+      this.outputBtn.title = "The last operation did not end well: read its output";
+    } else {
+      this.outputBtn.classList.remove("attention");
+      this.outputBtn.removeAttribute("title");
+    }
+    this.dialogs.output.refresh(this);
 
     this.refreshButtons();
     clearTimeout(this.pollTimer);
@@ -500,6 +513,93 @@ class NoticeDialog {
   }
 }
 
+// The log of the last operation of a section, in a wide popup instead of the
+// card. While the job runs the card keeps calling refresh, so it follows along.
+class OutputDialog {
+  constructor() {
+    this.el = document.getElementById("output-dialog");
+    this.titleEl = document.getElementById("output-title");
+    this.subEl = document.getElementById("output-sub");
+    this.stateEl = document.getElementById("output-state");
+    this.preEl = document.getElementById("output-log");
+    this.copyBtn = document.getElementById("output-copy");
+    this.card = null;
+
+    document.getElementById("output-close").addEventListener("click", () => this.el.close());
+    this.copyBtn.addEventListener("click", () => this.copy());
+    // A click on the backdrop (outside the dialog) closes it.
+    this.el.addEventListener("click", (e) => { if (e.target === this.el) this.el.close(); });
+    this.el.addEventListener("close", () => { this.card = null; });
+  }
+
+  get shown() {
+    return this.el.open && this.card !== null;
+  }
+
+  open(card) {
+    this.card = card;
+    this.titleEl.textContent = `${card.section.label} · output`;
+    this.subEl.textContent = card.hostText();
+    card.outputBtn.classList.remove("attention");
+    this.fill();
+    this.el.showModal();
+    this.preEl.scrollTop = this.preEl.scrollHeight;   // the newest lines first to read
+  }
+
+  // Called by the card on every poll: only the card whose log is open is followed.
+  refresh(card) {
+    if (!this.shown || this.card !== card) return;
+    const atBottom = this.preEl.scrollHeight - this.preEl.scrollTop - this.preEl.clientHeight < 8;
+    this.fill();
+    if (atBottom) this.preEl.scrollTop = this.preEl.scrollHeight;
+  }
+
+  fill() {
+    const card = this.card;
+    const job = card.job;
+    this.preEl.textContent = card.outputText || "(no output yet)";
+    this.preEl.classList.toggle("empty", !card.outputText);
+    if (!job) {
+      this.stateEl.textContent = "";
+      return;
+    }
+    const exit = job.exit_code != null ? ` · exit ${job.exit_code}` : "";
+    const when = job.state === "running" ? `since ${timeOf(job.started_at)}` : timeOf(job.ended_at);
+    this.stateEl.textContent = `${job.state}${exit} · ${when}`;
+    this.stateEl.dataset.state = job.state;
+  }
+
+  // The log on the clipboard, to read it somewhere more comfortable.
+  async copy() {
+    const text = this.preEl.textContent;
+    const ok = await copyText(text);
+    this.copyBtn.textContent = ok ? "Copied" : "Copy failed";
+    setTimeout(() => { this.copyBtn.textContent = "Copy"; }, 1500);
+  }
+}
+
+// Clipboard: navigator.clipboard only exists on a secure origin, so fall back to
+// a hidden textarea where the page is served over plain http (the LAN address).
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { /* denied: try the fallback */ }
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+
 function buildTabs(config, dialogs) {
   const tabsEl = document.getElementById("tabs");
   const panelsEl = document.getElementById("panels");
@@ -582,7 +682,7 @@ async function main() {
   document.getElementById("dry-run-badge").hidden = !config.dry_run;
   document.getElementById("footer").textContent = `llm-console ${config.version}`;
 
-  const dialogs = { run: new RunDialog(), notice: new NoticeDialog() };
+  const dialogs = { run: new RunDialog(), notice: new NoticeDialog(), output: new OutputDialog() };
   const cards = buildTabs(config, dialogs);
   dialogs.notice.cards = cards;
   pollMetrics(cards.filter((card) => card.section.has_metrics));
