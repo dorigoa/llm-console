@@ -12,12 +12,14 @@ STRATA = "/api/sections/linux/strata"
 LLAMA = "/api/sections/linux/llama-server"
 TURBO = "/api/sections/mac/turbofieldfare"
 MLX = "/api/sections/mac/mlx-vlm"
+# The variant commands as the Run above builds them: the default KV cache (256k).
 SCRIPTS = {
-    "iq4": "~/Strata/run-unsloth-ud-iq4_xs-v31.sh",
-    "q4": "~/Strata/run-unsloth-ud-q4_k_xl.sh",
-    "q5": "~/Strata/run-unsloth-ud-q5_k_xl.sh",
-    "q6": "~/Strata/run-unsloth-ud-q6_k_xl.sh",
-    "q8": "~/Strata/run-unsloth-ud-q8_k_xl.sh",
+    "iq4": "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context 256k",
+    "q4": "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k",
+    "q5": "~/Strata/run-unsloth.sh --models q5_k_xl --context 256k",
+    "q6": "~/Strata/run-unsloth.sh --models q6_k_xl --context 256k",
+    "q8": "~/Strata/run-unsloth.sh --model q8_k_xl --context 256k",
+    "hy4": "~/Strata/run-hy4.sh --context 256k",
 }
 
 
@@ -55,10 +57,12 @@ async def test_config_view(client):
     assert llama["description"] == "Models: Qwen3.8-27B, Gemma-4-31B-it"
     assert llama["variants_legend"] == "Model"
     assert llama["can_run"] and llama["can_stop"]
-    assert [v["id"] for v in strata["variants"]] == ["iq4", "q4", "q5", "q6", "q8"]
+    assert [v["id"] for v in strata["variants"]] == ["iq4", "q4", "q5", "q6", "q8", "hy4"]
     assert strata["variants"][1] == {"id": "q4", "label": "q4 · UD-Q4_K_XL",
                                      "model": "Qwen3.8-Flash-Next UD-Q4_K_XL"}
-    assert strata["description"] == "Model: Qwen3.8-Flash-Next"
+    assert strata["variants"][-1] == {"id": "hy4", "label": "Tencent / Hy-4",
+                                      "model": "Tencent Hy-4"}
+    assert strata["description"] == "Models: Qwen3.8-Flash-Next, Tencent Hy-4"
     assert strata["variants_legend"] == "Quantization"
     assert strata["default_variant"] is None
     assert strata["can_run"] and strata["can_stop"]
@@ -81,7 +85,13 @@ async def test_config_view(client):
          "kind": "radio", "default": "2048",
          "choices": [{"id": "512", "label": "512"}, {"id": "1024", "label": "1024"},
                      {"id": "2048", "label": "2048"}]},
-    ] and strata["options"] == []
+    ] and strata["options"] == [{
+        "id": "context", "legend": "KV cache",
+        "description": "Size of the KV cache in tokens: --context of both scripts; "
+                       "larger uses more memory for long prompts.",
+        "kind": "radio", "default": "256k",
+        "choices": [{"id": "128k", "label": "128k"}, {"id": "256k", "label": "256k"}],
+    }]
     assert mac["label"] == "Mac"
     assert mac["host"]["address"] == "192.168.1.101"
     turbo, mlx = mac["sections"]

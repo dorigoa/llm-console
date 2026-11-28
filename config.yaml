@@ -97,7 +97,7 @@ tabs:
           timeout: 600      # seconds: loading a model takes ~10-25 s when cached
       - id: strata
         label: Strata
-        description: "Model: Qwen3.8-Flash-Next"
+        description: "Models: Qwen3.8-Flash-Next, Tencent Hy-4"
         # Run = stop.sh (exit code ignored) then the chosen script: switching model is one click.
         stop_before_run: true
         run_timeout: 900    # seconds: model loading can take minutes
@@ -106,23 +106,35 @@ tabs:
           iq4:
             label: "iq4 · UD-IQ4_XS-v31"
             model: Qwen3.8-Flash-Next UD-IQ4_XS
-            command: ~/Strata/run-unsloth.sh --model iq4_xs-v31
+            command: ~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context}
           q4:
             label: "q4 · UD-Q4_K_XL"
             model: Qwen3.8-Flash-Next UD-Q4_K_XL
-            command: ~/Strata/run-unsloth.sh --model q4_k_xl
+            command: ~/Strata/run-unsloth.sh --model q4_k_xl --context {context}
           q5:
             label: "q5 · UD-Q5_K_XL"
             model: Qwen3.8-Flash-Next UD-Q5_K_XL
-            command: ~/Strata/run-unsloth.sh --models q5_k_xl
+            command: ~/Strata/run-unsloth.sh --models q5_k_xl --context {context}
           q6:
             label: "q6 · UD-Q6_K_XL"
             model: Qwen3.8-Flash-Next UD-Q6_K_XL
-            command: ~/Strata/run-unsloth.sh --models q6_k_xl
+            command: ~/Strata/run-unsloth.sh --models q6_k_xl --context {context}
           q8:               # the model on the PC is Q8_0 (models/Q8_0)
             label: "q8 · Q8_0"
             model: Qwen3.8-Flash-Next Q8_0
-            command: ~/Strata/run-unsloth.sh --model q8_k_xl
+            command: ~/Strata/run-unsloth.sh --model q8_k_xl --context {context}
+          hy4:              # another model, another script: no --model, its own --context
+            label: "Tencent / Hy-4"
+            model: Tencent Hy-4
+            command: ~/Strata/run-hy4.sh --context {context}
+        options:            # the {context} in the commands above
+          context:          # the scripts want the id itself (128k/256k), not the token count
+            legend: KV cache
+            description: "Size of the KV cache in tokens: --context of both scripts; larger uses more memory for long prompts."
+            default: 256k   # what run-hy4.sh used before: keep it as the default
+            choices:
+              128k: 128k
+              256k: 256k
         # strata launch --no-tui returns once the model answers: this only confirms
         # that the API does.
         ready:

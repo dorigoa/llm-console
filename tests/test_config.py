@@ -17,14 +17,27 @@ def test_repo_config_loads():
     config = load_config(REPO_CONFIG)
     linux = config.tab("linux")
     strata = linux.section("strata")
-    assert list(strata.variants) == ["iq4", "q4", "q5", "q6", "q8"]
-    assert strata.variants["iq4"].command == "~/Strata/run-unsloth-ud-iq4_xs-v31.sh"
-    assert strata.variants["iq4"].label == "iq4 · UD-IQ4_XS"
+    assert list(strata.variants) == ["iq4", "q4", "q5", "q6", "q8", "hy4"]
+    assert strata.variants["iq4"].command == "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context}"
+    assert strata.variants["iq4"].label == "iq4 · UD-IQ4_XS-v31"
     assert strata.default_variant is None
     assert strata.stop == "~/Strata/stop.sh"
     assert strata.stop_before_run
     assert strata.variants["q8"].model == "Qwen3.8-Flash-Next Q8_0"
-    assert strata.description == "Model: Qwen3.8-Flash-Next"
+    # The other model of this section: another script, no --model, its own --context.
+    assert strata.variants["hy4"].command == "~/Strata/run-hy4.sh --context {context}"
+    # KV cache size, in tokens: the id is what the scripts get as --context.
+    context = strata.options["context"]
+    assert context.kind == "radio" and context.default == "256k"
+    assert list(context.choices) == ["128k", "256k"]
+    assert [c.value for c in context.choices.values()] == ["128k", "256k"]
+    assert strata.command("q4", strata.choose({})) == (
+        "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k")
+    assert strata.command("hy4", strata.choose({"context": "128k"})) == (
+        "~/Strata/run-hy4.sh --context 128k")
+    assert strata.variants["hy4"].label == "Tencent / Hy-4"
+    assert strata.variants["hy4"].model == "Tencent Hy-4"
+    assert strata.description == "Models: Qwen3.8-Flash-Next, Tencent Hy-4"
     assert strata.ready.url == "http://192.168.1.200:8000/v1/models" and strata.ready.process is None
     llama = linux.section("llama-server")
     assert list(llama.variants) == ["qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
