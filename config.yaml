@@ -123,10 +123,10 @@ tabs:
             label: "q8 · Q8_0"
             model: Qwen3.8-Flash-Next Q8_0
             command: ~/Strata/run-unsloth.sh --model q8_k_xl --context {context}
-          hy4:              # another model, another script: no --model, its own --context
-            label: "Tencent / Hy-4"
-            model: Tencent Hy-4
-            command: ~/Strata/run-hy4.sh --context {context}
+          # hy4:              # another model, another script: no --model, its own --context
+          #   label: "Tencent / Hy-4"
+          #   model: Tencent Hy-4
+          #   command: ~/Strata/run-hy4.sh --context {context}
         options:            # the {context} in the commands above
           context:          # the scripts want the id itself (128k/256k), not the token count
             legend: KV cache
