@@ -97,7 +97,7 @@ tabs:
           timeout: 600      # seconds: loading a model takes ~10-25 s when cached
       - id: strata
         label: Strata
-        description: "Models: Qwen3.8-Flash-Next, Tencent Hy-4"
+        description: "Models: Qwen3.8-Flash-Next (various quants)"
         # Run = stop.sh (exit code ignored) then the chosen script: switching model is one click.
         stop_before_run: true
         run_timeout: 900    # seconds: model loading can take minutes
