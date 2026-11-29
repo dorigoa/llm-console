@@ -114,11 +114,11 @@ tabs:
           q5:
             label: "q5 · UD-Q5_K_XL"
             model: Qwen3.8-Flash-Next UD-Q5_K_XL
-            command: ~/Strata/run-unsloth.sh --models q5_k_xl --context {context}
+            command: ~/Strata/run-unsloth.sh --model q5_k_xl --context {context}
           q6:
             label: "q6 · UD-Q6_K_XL"
             model: Qwen3.8-Flash-Next UD-Q6_K_XL
-            command: ~/Strata/run-unsloth.sh --models q6_k_xl --context {context}
+            command: ~/Strata/run-unsloth.sh --model q6_k_xl --context {context}
           q8:               # the model on the PC is Q8_0 (models/Q8_0)
             label: "q8 · Q8_0"
             model: Qwen3.8-Flash-Next Q8_0
