@@ -27,6 +27,15 @@ PLACEHOLDER = re.compile(r"(?<!\$)\{([a-z0-9][a-z0-9_-]*)\}")
 # in the command its placeholder becomes empty.
 OFF = "off"
 
+# {port} in a variant command or in a ready or metrics URL: replaced at load with
+# the section's port, so that the command a Run starts and the port the app checks
+# (its own scraping, and the generated ss and curl checks) can never disagree.
+PORT = "{port}"
+
+# A flag setting a port on its own (-port 8000, --port=8000, --http-port 8000):
+# group 2 is what follows it, which must be {port} in a section that has one.
+PORT_FLAG = re.compile(r"(?<![\w-])--?(?:[A-Za-z]+[-_])?port(=| +)(\S+)")
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -187,6 +196,12 @@ class Section(_Model):
     # More radio groups or checkboxes in the Run dialog (option id -> Option),
     # after the variants; every variant command must contain {<option id>}.
     options: dict[Ident, Option] = Field(default_factory=dict)
+    # TCP port the engine of this section listens on. Write {port} in the variant
+    # commands, in the `ready` and `metrics` URLs (and in `stop` or `running` if
+    # they need it) instead of the number: it is replaced here, once, at load.
+    # The ready and metrics URLs must use it, so the app scrapes the very port the
+    # command starts the engine on (see _substitute_port).
+    port: int | None = Field(default=None, ge=1, le=65535)
     stop: str | None = None
     # Run first runs `stop` (its exit code is ignored), then the variant: switching
     # model is one click, with no --restart in the scripts.
@@ -214,6 +229,59 @@ class Section(_Model):
         if isinstance(value, dict):
             return {k: {"command": v} if isinstance(v, str) else v for k, v in value.items()}
         return value
+
+    @model_validator(mode="after")
+    def _substitute_port(self) -> Section:
+        """{port} in the commands and the URLs: the port of the section, replaced here.
+
+        The port is written once, in the section, so that the command a Run starts
+        and the port the app scrapes (and the ss and curl checks it generates from
+        `ready`) cannot disagree. First validator of the section: the one after it
+        checks the {option} placeholders, and must not see {port} any more.
+        """
+        # (text, what to call it in an error), every place {port} may appear.
+        texts = [(t, f"the {name} command") for t, name in
+                 [(self.stop, "stop"), (self.running, "running")] if t]
+        texts += [(v.command, f"the command of variant {variant_id!r}")
+                  for variant_id, v in self.variants.items()]
+        scraped = []
+        if self.ready:
+            scraped.append((self.ready.url, "ready.url"))
+        if self.metrics:
+            scraped.append((self.metrics.url, "metrics.url"))
+        texts += scraped
+
+        if self.port is None:
+            if used := [name for text, name in texts if PORT in text]:
+                raise ValueError(f"section {self.id!r}: {PORT} with no port in the section: "
+                                 f"{', '.join(used)}")
+            return self
+
+        # The URLs the app polls are what makes the point: a number of their own
+        # would make it scrape a port no command starts anything on.
+        if stale := [name for url, name in scraped if PORT not in url]:
+            raise ValueError(f"section {self.id!r}: {' and '.join(stale)} must use {PORT} "
+                             f"(the port of the section is {self.port})")
+        for variant_id, variant in self.variants.items():
+            for match in PORT_FLAG.finditer(variant.command):
+                if match.group(2) != PORT:
+                    raise ValueError(f"section {self.id!r}, variant {variant_id!r}: the command sets "
+                                     f"port {match.group(2)} instead of {PORT} "
+                                     f"(the port of the section is {self.port})")
+
+        value = str(self.port)
+        for name in ("stop", "running"):
+            text = getattr(self, name)
+            if text and PORT in text:
+                setattr(self, name, text.replace(PORT, value))
+        for variant in self.variants.values():
+            variant.command = variant.command.replace(PORT, value)
+        # Validated again as URLs, which they only become now.
+        if self.ready:
+            self.ready.url = _http_url(self.ready.url.replace(PORT, value))
+        if self.metrics:
+            self.metrics.url = _http_url(self.metrics.url.replace(PORT, value)).rstrip("/")
+        return self
 
     @model_validator(mode="after")
     def _default_variant_exists(self) -> Section:

@@ -5,6 +5,11 @@
 # shows it with the buttons disabled ("not configured").
 # In the container this file is mounted read-only from ~/llm-console/config.yaml on
 # raspy: after a change, `systemctl --user restart llm-console` (no rebuild needed).
+#
+# The TCP port an engine listens on is a section field (`port`), written once and
+# put in its commands and in its ready and metrics URLs as {port}: the app replaces
+# it when it reads this file, so the command it runs and the port it scrapes to see
+# whether the engine is up are always the same one. Changing a port is one edit.
 
 ssh:
   # As seen inside the container: entrypoint.sh copies the key mounted by the
@@ -28,9 +33,10 @@ tabs:
         label: llama-server
         description: "Models: Qwen3.8-27B, Gemma-4-31B-it"
         variants_legend: Model
+        port: 8000          # the -port of the scripts and the port the app scrapes
         # The run-*.sh scripts start llama-server in the background and return at
         # once; they write ./llama-server-<timestamp>.log, hence the cd. `ready` makes
-        # Run fail at once if port 8000 is taken (Strata uses it too), then wait for
+        # Run fail at once if this port is taken (Strata uses it too), then wait for
         # /v1/models. Run = stop (killall) then the chosen variant.
         stop_before_run: true
         run_timeout: 60
@@ -40,19 +46,19 @@ tabs:
           qwen-q8:          # MTP embedded in the gguf
             label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
-            command: cd ~/Llama && ./run-qwen3.8-27b.sh -port 8000 -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-qwen3.8-27b.sh -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
           qwen-q4:          # + MTP drafter gguf
             label: "Qwen3.8-27B · 4 bit (UD-Q4_K_XL)"
             model: Qwen3.8-27B UD-Q4_K_XL
-            command: cd ~/Llama && ./run-qwen3.8-27b.sh -port 8000 -host 192.168.1.200 -4bit -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-qwen3.8-27b.sh -port {port} -host 192.168.1.200 -4bit -ctx {context} -batch {batch}{kv8}{mtp}
           gemma-q8:         # + MTP drafter mtp-gemma-4-31B-it-Q8_0
             label: "Gemma-4-31B-it · 8 bit (UD-Q8_K_XL)"
             model: Gemma-4-31B-it UD-Q8_K_XL
-            command: cd ~/Llama && ./run-gemma-4-31b.sh -port 8000 -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-gemma-4-31b.sh -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
           gemma-q4:         # + MTP drafter mtp-gemma-4-31B-it-Q4_0
             label: "Gemma-4-31B-it · 4 bit (QAT UD-Q4_K_XL)"
             model: Gemma-4-31B-it QAT UD-Q4_K_XL
-            command: cd ~/Llama && ./run-gemma-4-31b.sh -port 8000 -host 192.168.1.200 -qat4bit -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-gemma-4-31b.sh -port {port} -host 192.168.1.200 -qat4bit -ctx {context} -batch {batch}{kv8}{mtp}
         options:            # the {…} in the commands above
           context:          # tokens: the radio buttons show the ids
             legend: Context
@@ -90,14 +96,18 @@ tabs:
         running: pgrep -x llama-server >/dev/null
         exclusive_with: [strata]
         # Live line: /slots (phase, tokens so far) and /metrics (MTP drafts).
-        metrics: { kind: llama-server, url: "http://192.168.1.200:8000" }
+        metrics: { kind: llama-server, url: "http://192.168.1.200:{port}" }
         ready:
-          url: http://192.168.1.200:8000/v1/models
+          url: "http://192.168.1.200:{port}/v1/models"
           process: llama-server
           timeout: 600      # seconds: loading a model takes ~10-25 s when cached
       - id: strata
         label: Strata
         description: "Models: Qwen3.8-Flash-Next (various quants)"
+        port: 8000          # the --port of run-unsloth.sh, and the port the app scrapes
+        # The same port llama-server uses: the two exclude each other. The scripts also
+        # take --host: both listen on 192.168.1.200 (not in the config, like --gpu and
+        # --kv, which they keep inside themselves).
         # Run = stop.sh (exit code ignored) then the chosen script: switching model is one click.
         stop_before_run: true
         run_timeout: 900    # seconds: model loading can take minutes
@@ -106,27 +116,27 @@ tabs:
           iq4:
             label: "iq4 · UD-IQ4_XS-v31"
             model: Qwen3.8-Flash-Next UD-IQ4_XS
-            command: ~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context}
+            command: ~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context} --port {port}
           q4:
             label: "q4 · UD-Q4_K_XL"
             model: Qwen3.8-Flash-Next UD-Q4_K_XL
-            command: ~/Strata/run-unsloth.sh --model q4_k_xl --context {context}
+            command: ~/Strata/run-unsloth.sh --model q4_k_xl --context {context} --port {port}
           q5:
             label: "q5 · UD-Q5_K_XL"
             model: Qwen3.8-Flash-Next UD-Q5_K_XL
-            command: ~/Strata/run-unsloth.sh --model q5_k_xl --context {context}
+            command: ~/Strata/run-unsloth.sh --model q5_k_xl --context {context} --port {port}
           q6:
             label: "q6 · UD-Q6_K_XL"
             model: Qwen3.8-Flash-Next UD-Q6_K_XL
-            command: ~/Strata/run-unsloth.sh --model q6_k_xl --context {context}
+            command: ~/Strata/run-unsloth.sh --model q6_k_xl --context {context} --port {port}
           q8:               # the model on the PC is Q8_0 (models/Q8_0)
             label: "q8 · Q8_0"
             model: Qwen3.8-Flash-Next Q8_0
-            command: ~/Strata/run-unsloth.sh --model q8_k_xl --context {context}
+            command: ~/Strata/run-unsloth.sh --model q8_k_xl --context {context} --port {port}
           # hy4:              # another model, another script: no --model, its own --context
           #   label: "Tencent / Hy-4"
           #   model: Tencent Hy-4
-          #   command: ~/Strata/run-hy4.sh --context {context}
+          #   command: ~/Strata/run-hy4.sh --context {context} --port {port}   # run-hy4.sh has --port 8000 fixed inside: give it the flag too
         options:            # the {context} in the commands above
           context:          # the scripts want the id itself (128k/256k), not the token count
             legend: KV cache
@@ -138,7 +148,7 @@ tabs:
         # strata launch --no-tui returns once the model answers: this only confirms
         # that the API does.
         ready:
-          url: http://192.168.1.200:8000/v1/models
+          url: "http://192.168.1.200:{port}/v1/models"
           timeout: 120
         stop: ~/Strata/stop.sh
         # strata launch --status prints "<name>: <state> at <url>" for each launch in
@@ -150,12 +160,13 @@ tabs:
           printf '%s\n' "$out" | grep -qE ': (starting|ready) at '
         exclusive_with: [llama-server]
         # Live line: /metrics in JSON (what Strata's Monitor shows).
-        metrics: { kind: strata, url: "http://192.168.1.200:8000" }
+        metrics: { kind: strata, url: "http://192.168.1.200:{port}" }
 
   - id: mac
     label: Mac
     host: mac
-    # MacStudio1 (M4 Max, 36 GB). Both engines serve on 192.168.1.101:8080 (raspy
+    # MacStudio1 (M4 Max, 36 GB). Both engines serve on 192.168.1.101 with the
+    # port each section names (8080 here; raspy
     # forwards 127.0.0.1:9080 there, tailnet :9443) and only one fits in memory:
     # they exclude each other. Their scripts start the server in the background
     # and return once it answers, or fail as soon as it exits; they check that
@@ -165,6 +176,7 @@ tabs:
         label: TurboFieldfare
         description: "Models: Gemma-4-26B-A4B-it, Qwen3.6-35B-A3B"
         variants_legend: Model
+        port: 8080          # the -port of the scripts and the port the app scrapes
         stop_before_run: true
         run_timeout: 360    # the script itself gives up after 300 s
         stop_timeout: 60
@@ -173,15 +185,15 @@ tabs:
           gemma-q8:
             label: "Gemma-4-26B-A4B-it · 8 bit"
             model: Gemma-4-26B-A4B-it 8 bit
-            command: ~/TurboFF/run-turboff.sh -model gemma4-8bit -ctx {context} -host 192.168.1.101 -port 8080
+            command: ~/TurboFF/run-turboff.sh -model gemma4-8bit -ctx {context} -host 192.168.1.101 -port {port}
           gemma-q4:
             label: "Gemma-4-26B-A4B-it · 4 bit (QAT)"
             model: Gemma-4-26B-A4B-it QAT 4 bit
-            command: ~/TurboFF/run-turboff.sh -model gemma4 -ctx {context} -host 192.168.1.101 -port 8080
+            command: ~/TurboFF/run-turboff.sh -model gemma4 -ctx {context} -host 192.168.1.101 -port {port}
           qwen36-q4:
             label: "Qwen3.6-35B-A3B · 4 bit"
             model: Qwen3.6-35B-A3B 4 bit
-            command: ~/TurboFF/run-turboff.sh -model qwen36 -ctx {context} -host 192.168.1.101 -port 8080
+            command: ~/TurboFF/run-turboff.sh -model qwen36 -ctx {context} -host 192.168.1.101 -port {port}
         options:            # {context} in the commands above
           context:
             legend: Context
@@ -196,14 +208,15 @@ tabs:
         running: pgrep -f '[/]TurboFieldfareServer( |$)' >/dev/null
         exclusive_with: [mlx-vlm]
         # Live line: /metrics, with the running_* gauges of the fork (dorigoa/turbo-fieldfare-fork).
-        metrics: { kind: turbofieldfare, url: "http://192.168.1.101:8080" }
+        metrics: { kind: turbofieldfare, url: "http://192.168.1.101:{port}" }
         ready:
-          url: http://192.168.1.101:8080/v1/models
+          url: "http://192.168.1.101:{port}/v1/models"
           timeout: 60
       - id: mlx-vlm         # mlx_vlm.server
         label: MLX
         description: "Models: Gemma-4-31B-it, Qwen3.8-27B"
         variants_legend: Model
+        port: 8080          # the -port of run-mlx.sh and the port the app scrapes
         stop_before_run: true
         run_timeout: 360    # the script itself gives up after 300 s
         stop_timeout: 60
@@ -218,19 +231,19 @@ tabs:
             model: Gemma-4-31B-it 4 bit (MLX)
             command: >-
               ~/MLX/run-mlx.sh -model mlx-community/gemma-4-31B-it-4bit
-              -draft-model mlx-community/gemma-4-31B-it-assistant-bf16 -host 192.168.1.101 -port 8080
+              -draft-model mlx-community/gemma-4-31B-it-assistant-bf16 -host 192.168.1.101 -port {port}
           qwen-q4:          # + MTP drafter Qwen3.8-27B-MTP-4bit (speculative decoding)
             label: "Qwen3.8-27B · 4 bit"
             model: Qwen3.8-27B 4 bit (MLX)
             command: >-
               ~/MLX/run-mlx.sh -model mlx-community/Qwen3.8-27B-4bit
-              -draft-model mlx-community/Qwen3.8-27B-MTP-4bit -host 192.168.1.101 -port 8080
+              -draft-model mlx-community/Qwen3.8-27B-MTP-4bit -host 192.168.1.101 -port {port}
         stop: ~/MLX/stop.sh
         running: pgrep -f '[/]mlx_vlm[.]server( |$)' >/dev/null
         exclusive_with: [turbofieldfare]
         # Live line: /metrics in JSON. Busy or idle (no phase while a request runs),
         # and the last request; no MTP acceptance (only in each answer's timings).
-        metrics: { kind: mlx-vlm, url: "http://192.168.1.101:8080" }
+        metrics: { kind: mlx-vlm, url: "http://192.168.1.101:{port}" }
         ready:
-          url: http://192.168.1.101:8080/v1/models
+          url: "http://192.168.1.101:{port}/v1/models"
           timeout: 60

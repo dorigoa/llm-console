@@ -12,14 +12,14 @@ STRATA = "/api/sections/linux/strata"
 LLAMA = "/api/sections/linux/llama-server"
 TURBO = "/api/sections/mac/turbofieldfare"
 MLX = "/api/sections/mac/mlx-vlm"
-# The variant commands as the Run above builds them: the default KV cache (256k).
+# The variant commands as the Run above builds them: the default KV cache (256k)
+# and the port of the section (8000).
 SCRIPTS = {
-    "iq4": "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context 256k",
-    "q4": "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k",
-    "q5": "~/Strata/run-unsloth.sh --models q5_k_xl --context 256k",
-    "q6": "~/Strata/run-unsloth.sh --models q6_k_xl --context 256k",
-    "q8": "~/Strata/run-unsloth.sh --model q8_k_xl --context 256k",
-    "hy4": "~/Strata/run-hy4.sh --context 256k",
+    "iq4": "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context 256k --port 8000",
+    "q4": "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k --port 8000",
+    "q5": "~/Strata/run-unsloth.sh --model q5_k_xl --context 256k --port 8000",
+    "q6": "~/Strata/run-unsloth.sh --model q6_k_xl --context 256k --port 8000",
+    "q8": "~/Strata/run-unsloth.sh --model q8_k_xl --context 256k --port 8000",
 }
 
 
@@ -57,12 +57,12 @@ async def test_config_view(client):
     assert llama["description"] == "Models: Qwen3.8-27B, Gemma-4-31B-it"
     assert llama["variants_legend"] == "Model"
     assert llama["can_run"] and llama["can_stop"]
-    assert [v["id"] for v in strata["variants"]] == ["iq4", "q4", "q5", "q6", "q8", "hy4"]
+    assert [v["id"] for v in strata["variants"]] == ["iq4", "q4", "q5", "q6", "q8"]
     assert strata["variants"][1] == {"id": "q4", "label": "q4 · UD-Q4_K_XL",
                                      "model": "Qwen3.8-Flash-Next UD-Q4_K_XL"}
-    assert strata["variants"][-1] == {"id": "hy4", "label": "Tencent / Hy-4",
-                                      "model": "Tencent Hy-4"}
-    assert strata["description"] == "Models: Qwen3.8-Flash-Next, Tencent Hy-4"
+    assert strata["variants"][-1] == {"id": "q8", "label": "q8 · Q8_0",
+                                      "model": "Qwen3.8-Flash-Next Q8_0"}
+    assert strata["description"] == "Models: Qwen3.8-Flash-Next (various quants)"
     assert strata["variants_legend"] == "Quantization"
     assert strata["default_variant"] is None
     assert strata["can_run"] and strata["can_stop"]

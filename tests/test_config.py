@@ -1,9 +1,11 @@
 import os
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from app.config import Config, load_config
+from app.jobs import port_free_command, wait_ready_command
 from conftest import REPO_CONFIG
 
 
@@ -17,27 +19,26 @@ def test_repo_config_loads():
     config = load_config(REPO_CONFIG)
     linux = config.tab("linux")
     strata = linux.section("strata")
-    assert list(strata.variants) == ["iq4", "q4", "q5", "q6", "q8", "hy4"]
-    assert strata.variants["iq4"].command == "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context}"
+    # hy4 (another model, another script) is commented out in config.yaml: no Run for it.
+    assert list(strata.variants) == ["iq4", "q4", "q5", "q6", "q8"]
+    # {port} is already the section's port here: run-unsloth.sh gets --port 8000.
+    assert strata.variants["iq4"].command == (
+        "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context} --port 8000")
     assert strata.variants["iq4"].label == "iq4 · UD-IQ4_XS-v31"
     assert strata.default_variant is None
     assert strata.stop == "~/Strata/stop.sh"
     assert strata.stop_before_run
     assert strata.variants["q8"].model == "Qwen3.8-Flash-Next Q8_0"
-    # The other model of this section: another script, no --model, its own --context.
-    assert strata.variants["hy4"].command == "~/Strata/run-hy4.sh --context {context}"
     # KV cache size, in tokens: the id is what the scripts get as --context.
     context = strata.options["context"]
     assert context.kind == "radio" and context.default == "256k"
     assert list(context.choices) == ["128k", "256k"]
     assert [c.value for c in context.choices.values()] == ["128k", "256k"]
     assert strata.command("q4", strata.choose({})) == (
-        "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k")
-    assert strata.command("hy4", strata.choose({"context": "128k"})) == (
-        "~/Strata/run-hy4.sh --context 128k")
-    assert strata.variants["hy4"].label == "Tencent / Hy-4"
-    assert strata.variants["hy4"].model == "Tencent Hy-4"
-    assert strata.description == "Models: Qwen3.8-Flash-Next, Tencent Hy-4"
+        "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k --port 8000")
+    assert strata.command("q8", strata.choose({"context": "128k"})) == (
+        "~/Strata/run-unsloth.sh --model q8_k_xl --context 128k --port 8000")
+    assert strata.description == "Models: Qwen3.8-Flash-Next (various quants)"
     assert strata.ready.url == "http://192.168.1.200:8000/v1/models" and strata.ready.process is None
     llama = linux.section("llama-server")
     assert list(llama.variants) == ["qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
@@ -227,6 +228,91 @@ def test_shell_braces_are_not_placeholders():
 def test_bad_options(command, option, match):
     with pytest.raises(ValidationError, match=match):
         Config.model_validate(with_options(command, **option))
+
+
+def with_port(port=9100, command="serve -port {port} -ctx {context}", **section_overrides):
+    """A section whose command and URLs all name the port as {port}."""
+    section = {"id": "s", "label": "S", "port": port,
+               "variants": {"a": command},
+               "options": {"context": {"legend": "Context", "choices": {"big": "262144"},
+                                       "default": "big"}},
+               "ready": {"url": "http://h:{port}/v1/models", "process": "serve"},
+               "metrics": {"kind": "llama-server", "url": "http://h:{port}"}}
+    section.update(section_overrides)
+    return minimal(sections=[section])
+
+
+def test_section_port_replaces_it_everywhere():
+    section = Config.model_validate(with_port()).tabs[0].sections[0]
+    assert section.port == 9100
+    # {port} is gone before the options are checked: the command gets the number.
+    assert section.variants["a"].command == "serve -port 9100 -ctx {context}"
+    assert section.command("a", section.choose({})) == "serve -port 9100 -ctx 262144"
+    # The app scrapes the very port the command starts the engine on.
+    assert section.ready.url == "http://h:9100/v1/models" and section.ready.port == 9100
+    assert section.metrics.url == "http://h:9100"
+    assert section.endpoint == "h:9100"
+    assert "sport = :9100" in port_free_command(section.ready)
+    assert "Ready: http://h:9100/v1/models" in wait_ready_command(section.ready)
+
+
+def test_port_also_in_stop_and_running():
+    data = with_port(stop="kill $(lsof -ti :{port})", running="lsof -ti :{port} >/dev/null")
+    section = Config.model_validate(data).tabs[0].sections[0]
+    assert section.stop == "kill $(lsof -ti :9100)"
+    assert section.running == "lsof -ti :9100 >/dev/null"
+
+
+def test_section_port_without_a_port_flag():
+    # Allowed: a script with the port fixed inside, which no command line can move.
+    # Nothing is refused here, but the app still scrapes the port of the section.
+    section = Config.model_validate(with_port(command="launch --context {context}")).tabs[0].sections[0]
+    assert section.ready.port == 9100
+
+
+@pytest.mark.parametrize(("extra", "match"), [
+    ({"port": None}, r"\{port\} with no port in the section: the command of variant 'a'"),
+    ({"ready": {"url": "http://h:8000/v1/models"}}, r"ready\.url must use \{port\}"),
+    ({"metrics": {"kind": "llama-server", "url": "http://h:8000"}}, r"metrics\.url must use \{port\}"),
+])
+def test_port_must_be_used_where_it_is_needed(extra, match):
+    data = with_port()
+    section = data["tabs"][0]["sections"][0]
+    section.update(extra)
+    with pytest.raises(ValidationError, match=match):
+        Config.model_validate(data)
+
+
+@pytest.mark.parametrize("command", ["serve -port 8000 -ctx {context}", "serve --port=8000 -ctx {context}",
+                                     "serve --http-port 8000 -ctx {context}"])
+def test_command_cannot_set_a_port_of_its_own(command):
+    with pytest.raises(ValidationError, match="sets port 8000 instead of"):
+        Config.model_validate(with_port(command=command))
+
+
+@pytest.mark.parametrize("port", [0, 65536, -1])
+def test_port_is_a_port(port):
+    with pytest.raises(ValidationError):
+        Config.model_validate(with_port(port=port))
+
+
+def test_repo_config_port_is_one_edit(tmp_path):
+    """The port of a section: changing it moves both the command and what the app checks."""
+    raw = yaml.safe_load(REPO_CONFIG.read_text(encoding="utf-8"))
+    assert raw["tabs"][0]["sections"][0]["id"] == "llama-server"
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    before = load_config(path).tab("linux").section("llama-server")
+    assert before.port == 8000
+
+    raw["tabs"][0]["sections"][0]["port"] = 9100
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    llama = load_config(path).tab("linux").section("llama-server")
+    assert llama.command("qwen-q8", llama.choose({})).startswith(
+        "cd ~/Llama && ./run-qwen3.8-27b.sh -port 9100 -host 192.168.1.200")
+    assert llama.ready.url == "http://192.168.1.200:9100/v1/models" and llama.ready.port == 9100
+    assert llama.metrics.url == "http://192.168.1.200:9100"
+    assert llama.endpoint == "192.168.1.200:9100"
 
 
 def test_env_var_selects_config(tmp_path, monkeypatch):

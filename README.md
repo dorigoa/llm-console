@@ -243,6 +243,7 @@ fields:
 | `variants_legend` | Legend over the radio buttons (default "Quantization"). |
 | `default_variant` | Radio button selected when the dialog opens. |
 | `options` | More radio groups or checkboxes in the Run dialog, after the variants: option id → `{kind, legend, description, default, choices}`, where `choices` maps a choice id to its value, or to `{value, label}`. The chosen value replaces `{option id}` in the variant's command, and every variant must use every option. Example: the context size of TurboFieldfare, `-ctx {context}`. A checkbox (`kind: checkbox`, one choice) is an optional flag: checked, its value replaces the placeholder; unchecked, the placeholder is left empty and the page sends `"off"` (which can override a checked `default`). Example: llama-server's `-no-mtp`. |
+| `port` | The TCP port the engine listens on, written once for the section, e.g. `port: 8000`. Write `{port}` in the variant commands and in the `ready` and `metrics` URLs (and in `stop` or `running` if they need it) instead of the number: the app replaces it when it reads `config.yaml`, so what a Run starts and the port the app scrapes to check that the engine is up cannot disagree. When `port` is set, `ready.url` and `metrics.url` must use `{port}`, as must a command that sets a port (`-port 8000` becomes `-port {port}`). Changing a port is one edit. |
 | `stop_before_run` | Run first runs `stop`; its exit code is ignored. |
 | `run_timeout`, `stop_timeout` | Seconds before a step is killed. |
 | `ready: {url, process, timeout}` | A Run succeeds only once `url` answers 2xx (e.g. `/v1/models`). See below for `process`. |
@@ -311,7 +312,7 @@ ends in `-dirty` when there are uncommitted changes. `container/build.sh` alone 
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/config` | Tabs and sections, without commands; `endpoint` is the `host:port` an engine serves on. |
+| GET | `/api/config` | Tabs and sections, without commands; `endpoint` is the `host:port` an engine serves on (the port the section's `port` puts in its URLs). |
 | POST | `/api/sections/{tab}/{section}/run` | Body `{"variant": "q4"}`, or with options `{"variant": "gemma-q8", "options": {"context": "128k"}}` (an option left out takes its default) → 202 `{job_id}`. 400 for an unknown variant, option or choice. 409 if a job is running, or if a section in `exclusive_with` is on (`conflicts`); 502 if that cannot be checked. |
 | GET | `/api/sections/{tab}/{section}/conflicts` | `{conflicts: [{id, label, reason: on/busy}]}`: what would refuse a Run now. |
 | POST | `/api/sections/{tab}/{section}/stop` | → 202 `{job_id}`; 409 if a job is running. |
