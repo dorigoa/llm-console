@@ -22,6 +22,9 @@ on `127.0.0.1:80`. Two optional front doors make it reachable:
 - **Home LAN:** a socat forwarder publishes it on the box's LAN address, for devices that are not on the
   tailnet.
 
+The same `tailscale serve` can publish the *engines* too, through the box, for a tailnet device that does
+not reach an engine on its own LAN address: [Reaching the engines from the tailnet](#reaching-the-engines-from-the-tailnet).
+
 > **No authentication.** Anyone who can open the page can start and stop the engines. Expose it only on
 > networks you trust (loopback, tailnet, home LAN).
 
@@ -53,7 +56,8 @@ sudo apt install podman passt uidmap socat git curl iproute2
 ```
 
 - `passt` provides `pasta`, the network that rootless podman 5 uses.
-- `socat` runs the LAN forwarder.
+- `socat` runs the LAN forwarder and, if any host has `forward`, the engine forwarders
+  ([`gateway/`](gateway)).
 
 ### 2. Let a non-root user bind port 80
 
@@ -124,9 +128,9 @@ It must be `~/llm-console`: the units read `config.yaml` and `container/lan.env`
 
 ### 6. Configure
 
-- **[`config.yaml`](config.yaml):** hosts (address and user), tabs, sections, and the commands that Run
-  and Stop execute; see [Configuration](#configuration). The file in the repository is the author's
-  setup: use it as an example.
+- **[`config.yaml`](config.yaml):** hosts (address, user, and for one host optionally `forward`), tabs,
+  sections, and the commands that Run and Stop execute; see [Configuration](#configuration). The file in
+  the repository is the author's setup: use it as an example.
 - **[`container/lan.env`](container/lan.env):** `LAN_ADDRESS` is this machine's address on your LAN,
   as shown by `ip -4 addr`; `LAN_PORT` is the port the LAN uses. `install.sh` refuses an address the
   machine does not have.
@@ -174,13 +178,60 @@ llm-console is up on the LAN: http://192.168.1.40:80
 From now on both start at boot. The LAN forwarder (`llm-console-lan.service`) starts and stops with the
 web app. Open `http://<LAN_ADDRESS>/` from the LAN; the footer shows the installed version (`git describe`).
 
+- last, it runs [`gateway/install.sh`](gateway/install.sh), which installs the forwarders of the hosts with
+  `forward` in `config.yaml` ([Reaching the engines from the tailnet](#reaching-the-engines-from-the-tailnet))
+  and needs no root.
+
 ### 9. Optional: Tailscale
+
+```bash
+~/llm-console/gateway/install.sh --tailscale
+```
+
+It asks for your password, because `tailscale serve` changes the serving rules of the machine, and it then
+publishes the web page at `https://<machine>.<tailnet>.ts.net`, for tailnet devices only, together with the
+engines of every host with `forward`. `tailscale serve status` lists the ports it owns; without a
+`--tailscale` the script leaves them alone, which is why `container/install.sh` runs it that way.
+
+The one command for the web page alone, if you would rather not use the script:
 
 ```bash
 sudo tailscale serve --bg --https=443 http://127.0.0.1:80
 ```
 
-The page is then at `https://<machine>.<tailnet>.ts.net`, for tailnet devices only.
+## Reaching the engines from the tailnet
+
+An engine listens on its own host's LAN address, `192.168.1.200:8000`, which a tailnet device does not
+always reach: a laptop on the road is not on the home LAN. A host with `forward` is therefore published
+*through this box*, which does reach it:
+
+```yaml
+hosts:
+  pc:  { address: 192.168.1.200, user: alvise, forward: { listen: 8080, https: 8443 } }
+```
+
+- [`gateway/socat-fwd@pc.service`](gateway/socat-fwd@.service), a user unit like the LAN forwarder, listens
+  on `127.0.0.1:8080` and forwards to `192.168.1.200:` *the port of that host's sections*, so the port of
+  the engines stays written once in `config.yaml`.
+- `tailscale serve` publishes that port as `https://<machine>.<tailnet>.ts.net:8443`, with a certificate
+  for that name. The engine answers there: `…:8443/v1/models`.
+
+[`gateway/install.sh`](gateway/install.sh) writes both from `config.yaml`, and prints what it did:
+
+```
+The engines are reachable on this node:
+  http://127.0.0.1:8080 -> 192.168.1.200:8000
+  http://127.0.0.1:9080 -> 192.168.1.101:8080
+```
+
+Run it again after a change to `config.yaml`: a host whose `forward` disappears is stopped and removed, and
+`--tailscale` removes the serve port that went with it. Two things it insists on, because a forwarder
+forwards to exactly one `ip:port`: all the sections of a forwarded host must name the same `port`, and the
+`listen` and `https` of the hosts must differ.
+
+The console itself always uses the host's LAN address, for its checks and its metrics: nothing in the app
+goes through these forwarders, they are only for the devices on the tailnet. And as with the page, they have
+**no authentication**: anyone on the tailnet who reaches the port can use the engine.
 
 ## Update when the code on GitHub changes
 
@@ -197,7 +248,9 @@ container/install.sh
 `install.sh` does the following:
 - it rebuilds the image, though only the layers that changed;
 - it reinstalls the units;
-- it restarts the web app and the LAN forwarder.
+- it restarts the web app and the LAN forwarder;
+- it reruns `gateway/install.sh`, so the engine forwarders follow `config.yaml`. The `tailscale serve`
+  rules of step 9 stay as they are until you run that script with `--tailscale`.
 
 The page is down for a few seconds, and a Run or Stop in progress is cut off, because jobs live in
 memory: check that no card shows one before updating. Afterwards the footer shows the new version.
@@ -243,7 +296,7 @@ fields:
 | `variants_legend` | Legend over the radio buttons (default "Quantization"). |
 | `default_variant` | Radio button selected when the dialog opens. |
 | `options` | More radio groups or checkboxes in the Run dialog, after the variants: option id → `{kind, legend, description, default, choices}`, where `choices` maps a choice id to its value, or to `{value, label}`. The chosen value replaces `{option id}` in the variant's command, and every variant must use every option. Example: the context size of TurboFieldfare, `-ctx {context}`. A checkbox (`kind: checkbox`, one choice) is an optional flag: checked, its value replaces the placeholder; unchecked, the placeholder is left empty and the page sends `"off"` (which can override a checked `default`). Example: llama-server's `-no-mtp`. |
-| `port` | The TCP port the engine listens on, written once for the section, e.g. `port: 8000`. Write `{port}` in the variant commands and in the `ready` and `metrics` URLs (and in `stop` or `running` if they need it) instead of the number: the app replaces it when it reads `config.yaml`, so what a Run starts and the port the app scrapes to check that the engine is up cannot disagree. When `port` is set, `ready.url` and `metrics.url` must use `{port}`, as must a command that sets a port (`-port 8000` becomes `-port {port}`). Changing a port is one edit. |
+| `port` | The TCP port the engine listens on, written once for the section, e.g. `port: 8000`. Write `{port}` in the variant commands and in the `ready` and `metrics` URLs (and in `stop` or `running` if they need it) instead of the number: the app replaces it when it reads `config.yaml`, so what a Run starts and the port the app scrapes to check that the engine is up cannot disagree. When `port` is set, `ready.url` and `metrics.url` must use `{port}`, as must a command that sets a port (`-port 8000` becomes `-port {port}`). Changing a port is one edit: what a Run starts, what the app scrapes and the [forwarder](#reaching-the-engines-from-the-tailnet) of that host all move with it. |
 | `stop_before_run` | Run first runs `stop`; its exit code is ignored. |
 | `run_timeout`, `stop_timeout` | Seconds before a step is killed. |
 | `ready: {url, process, timeout}` | A Run succeeds only once `url` answers 2xx (e.g. `/v1/models`). See below for `process`. |
@@ -260,7 +313,9 @@ These checks use `ss` and `pgrep -x`, so `process` needs a Linux host. macOS has
 `mlx_vlm.server` runs as `python`. On the Mac, leave `process` out and let the run script do the checks
 and the waiting, as `~/TurboFF/run-turboff.sh` does.
 
-Hosts, tabs and the ssh settings are at the top of the file; the comments there explain them.
+Hosts, tabs and the ssh settings are at the top of the file; the comments there explain them. A host can
+also have `forward: {listen, https}`, which publishes its engines to the tailnet through this box:
+[Reaching the engines from the tailnet](#reaching-the-engines-from-the-tailnet).
 
 ## Live metrics
 
@@ -336,26 +391,39 @@ journalctl --user-unit llm-console -f
 journalctl --user-unit llm-console-lan -f
 ```
 ```bash
-systemctl --user status llm-console llm-console-lan
+journalctl --user-unit socat-fwd@pc -f
+```
+```bash
+systemctl --user status llm-console llm-console-lan 'socat-fwd@*'
 ```
 ```bash
 podman exec -it llm-console sh
 ```
 
 The first line shows the web app log: every job, the commands it runs and their exit codes. The second
-shows the LAN forwarder log, the third the state of both services, and the last opens a shell in the
-container.
+shows the LAN forwarder log, the third one engine forwarder (one per host with `forward`, named after it),
+the fourth the state of the services, and the last opens a shell in the container. What `tailscale serve`
+is publishing: `tailscale serve status`.
 
 ## Uninstall
 
 ```bash
-systemctl --user stop llm-console
+systemctl --user stop llm-console 'socat-fwd@*'
 ```
 ```bash
 rm ~/.config/containers/systemd/llm-console.container ~/.config/systemd/user/llm-console-lan.service
 ```
 ```bash
+rm -r ~/.config/systemd/user/socat-fwd@.service ~/.config/llm-console
+```
+```bash
 systemctl --user daemon-reload && podman rmi localhost/llm-console:latest
+```
+
+For every port `gateway/tailscale-serve.sh` had published, once (`~/.config/llm-console/serve.ports` lists
+them before you delete it):
+```bash
+sudo tailscale serve remove 443
 ```
 
 If nothing else needs the lower port limit, also remove `/etc/sysctl.d/50-llm-console.conf`; the

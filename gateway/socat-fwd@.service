@@ -1,0 +1,35 @@
+# systemd user unit on this node: reaches the engines of one host from the tailnet.
+# socat listens on 127.0.0.1 and forwards each connection to that host, where the
+# engine listens (LISTEN_PORT and TARGET in ~/.config/llm-console/forwards/%i.env,
+# which gateway/install.sh writes from the hosts of config.yaml). From the tailnet
+# they are reached through `tailscale serve`, which publishes the same port as https
+# (gateway/tailscale-serve.sh): an engine is at
+# https://<this node>.<tailnet>.ts.net:<https>/v1/models.
+#
+# One instance per host with `forward`, named after it: socat-fwd@pc, socat-fwd@mac.
+# A user unit, like llm-console-lan.service: no root, started at boot by lingering
+# (loginctl enable-linger), independently of the web app: the engines do not need it.
+# Installed by gateway/install.sh into ~/.config/systemd/user.
+# Logs: journalctl --user-unit socat-fwd@pc -f
+
+[Unit]
+Description=llm-console: 127.0.0.1 -> the engines of %i (socat)
+Documentation=man:socat(1)
+# At boot the network can come up late: keep retrying, never give up.
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+Environment=LISTEN_ADDR=127.0.0.1
+EnvironmentFile=%h/.config/llm-console/forwards/%i.env
+ExecStart=/usr/bin/socat -d TCP4-LISTEN:${LISTEN_PORT},bind=${LISTEN_ADDR},fork,reuseaddr,keepalive TCP4:${TARGET},keepalive
+Restart=always
+RestartSec=5
+# socat handles SIGTERM by exiting with 143: a normal stop, not a failure.
+SuccessExitStatus=143
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

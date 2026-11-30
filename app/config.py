@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 import yaml
@@ -58,9 +58,40 @@ class SSHSettings(_Model):
         return os.path.expanduser(value) if value else value
 
 
+class Forward(_Model):
+    """The forwarder the node running this app opens for this host: see gateway/.
+
+    The engines answer on their host's LAN address, which a tailnet device does
+    not always reach; through this node it does: socat listens on
+    127.0.0.1:<listen>, and `tailscale serve` publishes that as https on
+    :<https>. gateway/install.sh writes both from here, and forwards to the port
+    of the host's sections, which is why all of them must share one.
+    """
+
+    # Port of 127.0.0.1 on this node, where socat listens. Above 1023: these are
+    # user services, and the well-known ports are not theirs to take. There is no
+    # sensible guess for either port, so both are written.
+    listen: int = Field(ge=1024, le=65535)
+    # The port tailscale serve listens on for the tailnet, pointing at `listen`.
+    https: int = Field(ge=1024, le=65535)
+
+
+class ForwardSpec(NamedTuple):
+    """One forwarder as gateway/install.sh writes it: socat-fwd@<host>."""
+
+    # Host id, the instance name: socat-fwd@<host>.service, <host>.env.
+    host: str
+    # ip:port the engines of that host answer on (the host's address, the sections' port).
+    target: str
+    listen: int
+    https: int
+
+
 class Host(_Model):
     address: str
     user: str
+    # None = no forwarder: this host's engines are only reachable on its LAN address.
+    forward: Forward | None = None
 
 
 class Variant(_Model):
@@ -405,6 +436,46 @@ class Config(_Model):
                         raise ValueError(f"section {section.id!r}: exclusive_with {other_id!r} "
                                          f"needs a running command in {other_id!r}")
         return self
+
+    @model_validator(mode="after")
+    def _forwards_are_consistent(self) -> Config:
+        """A host with `forward`: one forwarder, so one port, and two ports of its own.
+
+        The forwarder is socat, which forwards to one address: the sections of the
+        host must therefore agree on their port (they do when they share the engine,
+        as the two on a PC do, and when two engines cannot be on at once).
+        """
+        taken: dict[tuple[str, int], str] = {}
+        for host_id, host in self.hosts.items():
+            if host.forward is None:
+                continue
+            ports = {s.port for tab in self.tabs if tab.host == host_id
+                     for s in tab.sections if s.port}
+            if not ports:
+                raise ValueError(f"host {host_id!r}: forward needs a section with a port")
+            if len(ports) > 1:
+                raise ValueError(f"host {host_id!r}: its sections use different ports "
+                                 f"({', '.join(str(p) for p in sorted(ports))}), and a forwarder "
+                                 f"forwards to one")
+            for field in ("listen", "https"):
+                value = getattr(host.forward, field)
+                if other := taken.get((field, value)):
+                    raise ValueError(f"hosts {other!r} and {host_id!r}: both use {field} {value}")
+                taken[(field, value)] = host_id
+        return self
+
+    def forwards(self) -> list[ForwardSpec]:
+        """The hosts with `forward`: what gateway/install.sh writes its units from."""
+        specs = []
+        for host_id, host in self.hosts.items():
+            if host.forward is None:
+                continue
+            # Validated: all the sections of the host that name a port name the same one.
+            port = next(s.port for tab in self.tabs if tab.host == host_id
+                        for s in tab.sections if s.port)
+            specs.append(ForwardSpec(host_id, f"{host.address}:{port}",
+                                     host.forward.listen, host.forward.https))
+        return specs
 
     def tab(self, tab_id: str) -> Tab | None:
         return next((t for t in self.tabs if t.id == tab_id), None)

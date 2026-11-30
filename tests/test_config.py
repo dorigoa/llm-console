@@ -4,7 +4,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from app.config import Config, load_config
+from app.config import Config, ForwardSpec, load_config
 from app.jobs import port_free_command, wait_ready_command
 from conftest import REPO_CONFIG
 
@@ -305,14 +305,100 @@ def test_repo_config_port_is_one_edit(tmp_path):
     before = load_config(path).tab("linux").section("llama-server")
     assert before.port == 8000
 
-    raw["tabs"][0]["sections"][0]["port"] = 9100
+    # The two sections of the linux tab share the engine's port, and the host is
+    # forwarded: one number for the commands, what the app scrapes and the socat.
+    for section in raw["tabs"][0]["sections"]:
+        section["port"] = 9100
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-    llama = load_config(path).tab("linux").section("llama-server")
+    config = load_config(path)
+    llama = config.tab("linux").section("llama-server")
     assert llama.command("qwen-q8", llama.choose({})).startswith(
         "cd ~/Llama && ./run-qwen3.8-27b.sh -port 9100 -host 192.168.1.200")
     assert llama.ready.url == "http://192.168.1.200:9100/v1/models" and llama.ready.port == 9100
     assert llama.metrics.url == "http://192.168.1.200:9100"
     assert llama.endpoint == "192.168.1.200:9100"
+    assert {f.host: f.target for f in config.forwards()} == {
+        "pc": "192.168.1.200:9100",     # the socat of gateway/ now forwards to the new port
+        "mac": "192.168.1.101:8080",    # untouched: its own sections' port
+    }
+
+
+def with_forward(listen=8080, https=8443, **section_overrides):
+    """The minimal config, with its one host published on the tailnet through this node."""
+    section = {"id": "s", "label": "S", "port": 8000, "variants": {"a": "serve -port {port}"}}
+    section.update(section_overrides)
+    data = minimal(sections=[section])
+    data["hosts"]["pc"]["forward"] = {"listen": listen, "https": https}
+    return data
+
+
+def test_repo_config_forwards():
+    """What gateway/install.sh writes its units from, for the repo config."""
+    assert load_config(REPO_CONFIG).forwards() == [
+        ForwardSpec("pc", "192.168.1.200:8000", 8080, 8443),
+        ForwardSpec("mac", "192.168.1.101:8080", 9080, 9443),
+    ]
+
+
+def test_host_without_forward_is_reachable_only_on_its_lan():
+    config = Config.model_validate(minimal(sections=[
+        {"id": "s", "label": "S", "port": 8000, "variants": {"a": "serve -port {port}"}}]))
+    assert config.hosts["pc"].forward is None and config.forwards() == []
+
+
+def test_forward_target_follows_the_port_of_the_sections():
+    """The port is written once: the same edit moves the command and the forwarder."""
+    data = with_forward()
+    data["tabs"][0]["sections"][0]["port"] = 9100
+    assert Config.model_validate(data).forwards() == [ForwardSpec("pc", "10.0.0.1:9100", 8080, 8443)]
+
+
+@pytest.mark.parametrize("forward", [
+    {},                                # neither port: nothing to write
+    {"listen": 8080},                  # serve needs to know its https port too
+    {"https": 8443},
+    {"listen": 80, "https": 8443},     # a user service does not take a well-known port
+    {"listen": 8080, "https": 65536},
+])
+def test_forward_needs_two_ports(forward):
+    data = with_forward()
+    data["hosts"]["pc"]["forward"] = forward
+    with pytest.raises(ValidationError):
+        Config.model_validate(data)
+
+
+def test_forward_needs_a_port_to_forward_to():
+    # The address of the host is not enough: socat forwards to ip:port, and that port
+    # is the one of the sections.
+    data = minimal(sections=[{"id": "s", "label": "S", "variants": {"a": "serve"}}])
+    data["hosts"]["pc"]["forward"] = {"listen": 8080, "https": 8443}
+    with pytest.raises(ValidationError, match="forward needs a section with a port"):
+        Config.model_validate(data)
+
+
+def test_the_sections_of_a_forwarded_host_share_one_port():
+    # One forwarder, one target: two sections on two ports cannot both be published
+    # through it (they do share it when they share the engine, as the two on a PC do).
+    data = with_forward()
+    data["tabs"][0]["sections"].append(
+        {"id": "other", "label": "Other", "port": 9000, "variants": {"a": "serve -port {port}"}})
+    with pytest.raises(ValidationError, match="its sections use different ports"):
+        Config.model_validate(data)
+
+
+@pytest.mark.parametrize(("forward", "match"), [
+    ({"listen": 8080, "https": 9443}, "both use listen 8080"),
+    ({"listen": 9080, "https": 8443}, "both use https 8443"),
+])
+def test_forward_ports_are_used_once(forward, match):
+    # Two socat cannot listen on the same port, and one serve port cannot answer for
+    # two hosts.
+    data = with_forward()
+    data["hosts"]["mac"] = {"address": "10.0.0.2", "user": "u", "forward": forward}
+    data["tabs"].append({"id": "m", "label": "M", "host": "mac", "sections": [
+        {"id": "s2", "label": "S2", "port": 8000, "variants": {"a": "serve -port {port}"}}]})
+    with pytest.raises(ValidationError, match=match):
+        Config.model_validate(data)
 
 
 def test_env_var_selects_config(tmp_path, monkeypatch):

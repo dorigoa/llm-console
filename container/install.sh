@@ -2,7 +2,8 @@
 # On raspy (Linux, rootless podman): builds the image from this checkout, installs
 # the Quadlet unit and the LAN forwarder unit, and (re)starts the service, which
 # from then on starts by itself at every boot, together with the forwarder.
-# Run it again to update; ../deploy.sh runs it from the Mac.
+# Run it again to update; ../deploy.sh runs it from the Mac. At the end it also
+# installs the tailnet forwarders of gateway/, which read the same config.yaml.
 #
 # The units read ~/llm-console/config.yaml and ~/llm-console/container/lan.env:
 # the checkout must be ~/llm-console.
@@ -77,6 +78,7 @@ if [[ $(loginctl show-user "$(id -un)" -p Linger --value) != yes ]]; then
 fi
 
 up() { curl -fs -o /dev/null --max-time 5 "http://$1/healthz"; }
+lan_up=
 for _ in {1..20}; do
     if up "$addr:$port"; then
         version=$(podman exec "${service%.service}" cat /app/VERSION 2>/dev/null || true)
@@ -84,7 +86,8 @@ for _ in {1..20}; do
         for _ in {1..10}; do
             if up "$LAN_ADDRESS:$LAN_PORT"; then
                 echo "llm-console is up on the LAN: http://$LAN_ADDRESS:$LAN_PORT"
-                exit 0
+                lan_up=1
+                break 2
             fi
             sleep 1
         done
@@ -92,4 +95,9 @@ for _ in {1..20}; do
     fi
     sleep 1
 done
-fail "llm-console is not answering on $addr:$port, see: journalctl --user-unit ${service%.service}"
+[[ $lan_up == 1 ]] || fail "llm-console is not answering on $addr:$port, see: journalctl --user-unit ${service%.service}"
+
+# The engines of the hosts with `forward` in config.yaml, reachable from the tailnet
+# through this node: the same numbers, so a deploy keeps them together. Without
+# --tailscale, which needs sudo: a deploy over ssh must never stop at a password.
+../gateway/install.sh

@@ -20,9 +20,16 @@ ssh:
   # Prepended to PATH on the remote host (non-interactive ssh does not read ~/.profile).
   remote_path_prefix: $HOME/.local/bin
 
+# A host with `forward` is also published to the tailnet, which does not always
+# reach an engine on its LAN address: on this node socat (socat-fwd@<host>) listens
+# on 127.0.0.1:listen and forwards to the host's address with the port of its
+# sections, and `tailscale serve` publishes that as
+# https://<this node>.<tailnet>.ts.net:<https>. gateway/install.sh writes both from
+# here, and container/install.sh runs it: the port of the engines is written once,
+# in the sections, never here too.
 hosts:
-  pc:  { address: 192.168.1.200, user: alvise }
-  mac: { address: 192.168.1.101, user: alvise }
+  pc:  { address: 192.168.1.200, user: alvise, forward: { listen: 8080, https: 8443 } }
+  mac: { address: 192.168.1.101, user: alvise, forward: { listen: 9080, https: 9443 } }
 
 tabs:
   - id: linux
@@ -166,8 +173,9 @@ tabs:
     label: Mac
     host: mac
     # MacStudio1 (M4 Max, 36 GB). Both engines serve on 192.168.1.101 with the
-    # port each section names (8080 here; raspy
-    # forwards 127.0.0.1:9080 there, tailnet :9443) and only one fits in memory:
+    # port each section names (8080 here, which the `forward` of the mac host
+    # publishes on raspy at 127.0.0.1:9080 and on the tailnet at :9443) and only
+    # one fits in memory:
     # they exclude each other. Their scripts start the server in the background
     # and return once it answers, or fail as soon as it exits; they check that
     # the port is free first (lsof: macOS has no ss, so no ready.process here).

@@ -295,7 +295,8 @@ e un runner "dry-run" (`LLM_CONSOLE_DRY_RUN=1` → stampa il comando invece di e
 Run/Stop di Strata provati dall'utente da un laptop sulla tailnet: ok.
 ai-console (deprecato) disabilitato: Quadlet spostato in `~/ai-console.container.disabled` su raspy,
 al boot parte solo `llm-console.service`. Non rilanciare `ai-console/gateway/tailscale-serve.sh`: il suo
-`reset` rimetterebbe la 443 su ai-console. Nota: MacStudio1 non è sulla tailnet.
+`reset` rimetterebbe la 443 su ai-console *(sostituito da `gateway/tailscale-serve.sh` di qui, §21)*.
+Nota: MacStudio1 non è sulla tailnet.
 Prova di reboot (19/11 23:24): `llm-console.service` attivo ~20 s dopo il boot, ai-console assente,
 `ip_unprivileged_port_start=80` persistente, `tailscale serve` 443 → `127.0.0.1:80` e `/healthz` 200 via
 tailnet, ssh dal container al PC ok, nessuna unit in stato failed.
@@ -303,7 +304,8 @@ tailnet, ssh dal container al PC ok, nessuna unit in stato failed.
 ```bash
 tailscale serve --bg --https=443 http://127.0.0.1:80
 ```
-e aggiornamento di `ai-console/gateway/tailscale-serve.sh` perché un suo `reset` non cancelli la regola.
+e aggiornamento di `ai-console/gateway/tailscale-serve.sh` perché un suo `reset` non cancelli la regola
+*(chiuso in §21: lo script sta in `gateway/` e non fa `reset`, tocca solo le sue porte)*.
 
 ### Fase 5 — Verifica end-to-end (§9)
 
@@ -345,7 +347,7 @@ esce. Gemma verrà aggiunto più avanti.
 | Script | `~/Llama/run-qwen3.8-27b.sh -port 8000 -host 192.168.1.200 [-4bit]`, sistemato e provato da te (repo Llama, `bbb57db`). Default UD-Q8_K_XL con MTP nel gguf; `-4bit` → UD-Q4_K_XL + drafter `mtp-Qwen3.8-27B-Q4_0.gguf`. Avvia `llama-server` in background con `&` ed **esce subito**; log in `./llama-server-<timestamp>.log` (directory corrente) |
 | Stop | `killall llama-server`: nessuno script |
 | Gemma | Rimandato (gli `start-Gemma-*.sh` puntano a una cartella che non esiste) |
-| Rete | llama-server e Strata ascoltano **entrambi** su `192.168.1.200:8000`. Su raspy `socat-fwd@ubuntuhost` inoltra `127.0.0.1:8080 → 192.168.1.200:8000` e `tailscale serve` espone `:8443 → 127.0.0.1:8080`: l'endpoint della tailnet serve quello dei due che è acceso |
+| Rete | llama-server e Strata ascoltano **entrambi** su `192.168.1.200:8000`. Su raspy `socat-fwd@pc` (`gateway/` di questo progetto, §21) inoltra `127.0.0.1:8080 → 192.168.1.200:8000` e `tailscale serve` espone `:8443 → 127.0.0.1:8080`: l'endpoint della tailnet serve quello dei due che è acceso |
 | GPU | Entrambi usano le due Arc: llama-server e Strata non possono girare insieme (porta e GPU) |
 
 ### 11.2 Come funziona nell'app
@@ -558,7 +560,7 @@ l'immagine lo copia in `/app/VERSION` e l'app lo legge.
 | TurboFieldfareServer | `~/.local/bin/TurboFieldfareServer`, un wrapper che fa `exec` di `~/.local/lib/turbofieldfare/`, dal fork `~/turbo-fieldfare-fork`. Modelli `.gturbo` in `/Volumes/Home/TurboFieldFareModel/`: `gemma4-8bit` (mlx-community/gemma-4-26b-a4b-it-8bit, 25 GB), `gemma4` (gemma-4-26B-A4B-it-qat-4bit, 14 GB) e `qwen36` (Qwen3.6-35B-A3B-4bit, 18 GB). Resta in primo piano; default `127.0.0.1:8080`; espone `/v1/models`, `/v1/chat/completions`, `/v1/messages`, `/health` e `/metrics` |
 | mlx_lm.server | Quello di miniforge non partiva (transformers 5.14.1 vuole `huggingface-hub` <2.0, installato 2.0.0). Ora c'è `uv tool install mlx-lm` (mlx-lm 0.32.2) in `~/.local/bin`; miniforge non è stato toccato. Nota: `~/.local/bin` viene prima di miniforge nel PATH, quindi anche `mlx_lm.*` da terminale ora usa la versione uv |
 | Modelli MLX | `HF_HUB_CACHE=/Volumes/Home/hf_models`. Lo snapshot `main` di `mlx-community/Qwen3.8-27B-4bit` (`b935172e`) non aveva `generation_config.json`, `processor_config.json` e `video_preprocessor_config.json`; offline mlx_lm lo rifiutava. Il 20/11 sono stati scaricati quei tre file (i blob c'erano già, uguali a quelli dello snapshot `10c35caa`) |
-| raspy | `socat-fwd@macstudio1` (dal vecchio ai-console) inoltra `127.0.0.1:9080 → 192.168.1.101:8080`, sulla tailnet `:9443` |
+| raspy | `socat-fwd@mac` (`gateway/` di questo progetto, §21) inoltra `127.0.0.1:9080 → 192.168.1.101:8080`, sulla tailnet `:9443` |
 | Accesso ai file | Il processo di Claude Code sul Mac non può leggere `/Volumes/Home/TurboFieldFareModel` e `/Volumes/Home/hf_models` (permessi macOS, TCC); via ssh sì. Per le prove si usa ssh, come fa raspy |
 
 ### 14.2 Come funziona
@@ -1169,3 +1171,47 @@ MTP: pronto in 39 s, ~44 tok/s, nessun general protection fault.
 - In `~/tmp` sul PC ci sono anche la 20260709 (non provata) e la 20260319.
 - Se Run torna a fallire con `free(): invalid pointer` o un fault in `libigc`, controllare per primo
   la versione del GuC.
+
+## 21. Il gateway passa in llm-console: i due socat e `tailscale serve` (30/11/2026)
+
+### 21.1 Richiesta
+
+Solo la parte gateway di `~/ai-console`: i due forwarder socat (`127.0.0.1:8080 → 192.168.1.200:8000`,
+`127.0.0.1:9080 → 192.168.1.101:8080`) con le relative regole di `tailscale serve` (`:8443`, `:9443`).
+Il resto di ai-console è deprecato e non viene portato.
+
+### 21.2 Le tre scelte
+
+| Cosa | Scelta | Perché |
+|---|---|---|
+| Dove stanno i numeri | in `config.yaml`: `hosts.<id>.forward: {listen, https}`; il `TARGET` del socat è l'`address` dell'host + il `port` delle sue sezioni | un solo posto: cambiare `port` muove comando, scrape **e** forwarder. `Config.forwards()` li espone; `gateway/forwards.sh` li legge eseguendo l'immagine con podman (`--entrypoint python`, il `config.yaml` montato), quindi nessun secondo parser YAML e nessun python/PyYAML fuori dal container |
+| Che unità sono | **utente**: `~/.config/systemd/user/socat-fwd@<host>.service`, con `EnvironmentFile=%h/.config/llm-console/forwards/%i.env` | come `llm-console-lan.service`: niente root, partono al boot col linger; `listen` è ≥ 1024 (validato) quindi non dipende dalla sysctl. Il nome dell'istanza è l'id dell'host (`pc`, `mac`), non più `ubuntuhost`/`macstudio1` |
+| `tailscale serve` | `gateway/tailscale-serve.sh` **non** fa `reset`: scrive solo le porte che possiede, elencate in `~/.config/llm-console/serve.ports`, e fa `serve remove` per quelle non più volute | il `reset` di ai-console cancellava le regole altrui (`:5443` Wake, `:6443` Grafana) e rimetteva la 443 su 8501 |
+
+`container/install.sh` chiama `gateway/install.sh` (senza `--tailscale`) in fondo: un deploy aggiorna anche
+i forwarder senza mai chiedere password. Le regole `serve` restano come sono finché non si lancia lo script
+con `--tailscale`, che è l'unico passo con `sudo`.
+
+### 21.3 Vincoli (validati in `app/config.py`)
+
+- `listen` e `https` obbligatori, ≥ 1024, diversi fra host;
+- un host con `forward` deve dare a **tutte** le sue sezioni lo stesso `port`: un socat inoltra a un solo
+  `ip:port`. È il caso delle due card del PC (stesso engine, stessa porta) e delle due del Mac (non possono
+  stare in memoria insieme).
+
+### 21.4 Migrazione su raspy (una volta sola, serve root)
+
+Le unit **di sistema** del vecchio gateway tengono le stesse porte, e `gateway/install.sh` si rifiuta di
+continuare finché esistono, stampando questi comandi:
+
+```bash
+sudo systemctl disable --now socat-fwd@ubuntuhost.service socat-fwd@macstudio1.service
+sudo rm -f /etc/systemd/system/socat-fwd@.service
+sudo rm -rf /etc/ai-console
+```
+
+poi:
+
+```bash
+~/llm-console/gateway/install.sh --tailscale
+```
