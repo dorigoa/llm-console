@@ -173,9 +173,8 @@ tabs:
     label: Mac
     host: mac
     # MacStudio1 (M4 Max, 36 GB). Both engines serve on 192.168.1.101 with the
-    # port each section names (8080 here, which the `forward` of the mac host
-    # publishes on raspy at 127.0.0.1:9080 and on the tailnet at :9443) and only
-    # one fits in memory:
+    # port each section names (8000 here; raspy
+    # forwards 127.0.0.1:9080 there, tailnet :9443) and only one fits in memory:
     # they exclude each other. Their scripts start the server in the background
     # and return once it answers, or fail as soon as it exits; they check that
     # the port is free first (lsof: macOS has no ss, so no ready.process here).
@@ -184,7 +183,7 @@ tabs:
         label: TurboFieldfare
         description: "Models: Gemma-4-26B-A4B-it, Qwen3.6-35B-A3B"
         variants_legend: Model
-        port: 8080          # the -port of the scripts and the port the app scrapes
+        port: 8000          # the -port of the scripts and the port the app scrapes
         stop_before_run: true
         run_timeout: 360    # the script itself gives up after 300 s
         stop_timeout: 60
@@ -224,7 +223,7 @@ tabs:
         label: MLX
         description: "Models: Gemma-4-31B-it, Qwen3.8-27B"
         variants_legend: Model
-        port: 8080          # the -port of run-mlx.sh and the port the app scrapes
+        port: 8000          # the -port of run-mlx.sh and the port the app scrapes
         stop_before_run: true
         run_timeout: 360    # the script itself gives up after 300 s
         stop_timeout: 60
