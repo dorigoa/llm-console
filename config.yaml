@@ -51,7 +51,7 @@ tabs:
         default_variant: qwen-q8
         variants:           # in the order of the radio buttons
           qwen4:
-            label: 'Qwen4-35B-A3B · 8 bit (UD-Q8_K_XL)'
+            label: "Qwen4-35B-A3B · 8 bit (UD-Q8_K_XL)"
             model: Qwen4-35B-A3B UD-Q8_K_XL
             command: cd ~/Llama && ./run-qwen4.sh
           qwen-q8:          # MTP embedded in the gguf
