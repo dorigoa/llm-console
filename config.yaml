@@ -50,10 +50,14 @@ tabs:
         stop_timeout: 60
         default_variant: qwen-q8
         variants:           # in the order of the radio buttons
-          qwen4:            # run-qwen4.sh ignores these flags: it keeps its own settings
+          qwen4_q8:            # run-qwen4.sh ignores these flags: it keeps its own settings
             label: "Qwen4-35B-A3B · 8 bit (UD-Q8_K_XL)"
             model: Qwen4-35B-A3B UD-Q8_K_XL
-            command: cd ~/Llama && ./run-qwen4.sh -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-qwen4.sh -8bit -kv16 -port {port} -host 192.168.1.200 -ctx 768000 -batch {batch}{kv8}{mtp}
+          qwen4_q6:            # run-qwen4.sh ignores these flags: it keeps its own settings
+            label: "Qwen4-35B-A3B · 6 bit (UD-Q6_K_XL)"
+            model: Qwen4-35B-A3B UD-Q6_K_XL
+            command: cd ~/Llama && ./run-qwen4.sh -kv16 -port {port} -host 192.168.1.200 -ctx 768000 -batch {batch}{kv8}{mtp}
           qwen-q8:          # MTP embedded in the gguf
             label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
