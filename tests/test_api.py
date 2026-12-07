@@ -50,11 +50,14 @@ async def test_config_view(client):
     assert linux["label"] == "Linux"
     assert linux["host"]["address"] == "192.168.1.200"
     llama, strata = linux["sections"]
-    assert [v["id"] for v in llama["variants"]] == ["qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
-    assert llama["variants"][0] == {"id": "qwen-q8", "label": "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)",
+    assert [v["id"] for v in llama["variants"]] == [
+        "qwen4_q8", "qwen4_q6", "qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
+    # Only a variant with defaults of its own sends them.
+    assert llama["variants"][0]["defaults"] == {"context": "768k", "mtp": "on", "batch": "512"}
+    assert llama["variants"][2] == {"id": "qwen-q8", "label": "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)",
                                     "model": "Qwen3.8-27B UD-Q8_K_XL"}
     assert llama["default_variant"] == "qwen-q8"
-    assert llama["description"] == "Models: Qwen3.8-27B, Gemma-4-31B-it"
+    assert llama["description"] == "Models: Qwen3.8-27B, Gemma-4-31B-it, Qwen4-35B-A3B"
     assert llama["variants_legend"] == "Model"
     assert llama["can_run"] and llama["can_stop"]
     assert [v["id"] for v in strata["variants"]] == ["iq4", "q4", "q5", "q6", "q8"]
@@ -71,7 +74,8 @@ async def test_config_view(client):
          "description": "Lower if model load fails for exhausted memory (lower means less GPU memory).",
          "kind": "radio", "default": "256k",
          "choices": [{"id": "32k", "label": "32k"}, {"id": "64k", "label": "64k"},
-                     {"id": "128k", "label": "128k"}, {"id": "256k", "label": "256k"}]},
+                     {"id": "128k", "label": "128k"}, {"id": "256k", "label": "256k"},
+                     {"id": "768k", "label": "768k"}]},
         {"id": "kv8", "legend": "KV cache",
          "description": "8 bit KV cache: for large prompt uses less memory; a small quality loss.",
          "kind": "checkbox", "default": None,
@@ -316,21 +320,32 @@ async def test_unknown_job_is_404(client):
     assert (await client.get("/api/jobs/doesnotexist")).status_code == 404
 
 
+# Qwen4 has its own defaults: 768k of context and MTP off (and a 512 batch at 8 bit).
+QWEN4 = {
+    "qwen4_q8": ({"context": "768k", "mtp": "on", "batch": "512"}, "-ctx 786432 -batch 512 -no-mtp"),
+    "qwen4_q6": ({"context": "768k", "mtp": "on"}, "-ctx 786432 -batch 2048 -no-mtp"),
+}
+
+
 @pytest.mark.parametrize(("variant", "script"), [
-    ("qwen-q8", "./run-qwen3.8-27b.sh -port 8000 -host 192.168.1.200"),
-    ("qwen-q4", "./run-qwen3.8-27b.sh -port 8000 -host 192.168.1.200 -4bit"),
-    ("gemma-q8", "./run-gemma-4-31b.sh -port 8000 -host 192.168.1.200"),
-    ("gemma-q4", "./run-gemma-4-31b.sh -port 8000 -host 192.168.1.200 -qat4bit"),
+    ("qwen4_q8", "./run-model.sh -model-family qwen4 -port 8000 -host 192.168.1.200"),
+    ("qwen4_q6", "./run-model.sh -model-family qwen4 -quant-model -port 8000 -host 192.168.1.200"),
+    ("qwen-q8", "./run-model.sh -model-family qwen3 -split tensor -port 8000 -host 192.168.1.200"),
+    ("qwen-q4", "./run-model.sh -model-family qwen3 -quant-model -split tensor -port 8000 -host 192.168.1.200"),
+    ("gemma-q8", "./run-model.sh -model-family gemma -split tensor -port 8000 -host 192.168.1.200"),
+    ("gemma-q4", "./run-model.sh -model-family gemma -quant-model -split tensor -port 8000 -host 192.168.1.200"),
 ])
 async def test_llama_run_checks_port_runs_then_waits_ready(client, fake_runner, variant, script):
     r = await client.post(f"{LLAMA}/run", json={"variant": variant})
     job = await wait_done(client, r.json()["job_id"])
     assert job["state"] == "succeeded"
-    assert job["options"] == {"context": "256k", "kv8": "off", "mtp": "off", "batch": "2048"}  # the defaults
+    own, tail = QWEN4.get(variant, ({}, "-ctx 262144 -batch 2048"))
+    # The defaults: the section's, and the variant's own where it has them.
+    assert job["options"] == {"context": "256k", "kv8": "off", "mtp": "off", "batch": "2048", **own}
     stop, port_free, run, ready = fake_runner.remote_commands
     assert stop.endswith("; killall -q -w llama-server || true")
     assert "ss -ltnpH 'sport = :8000'" in port_free
-    assert run.endswith(f"; cd ~/Llama && {script} -ctx 262144 -batch 2048")
+    assert run.endswith(f"; cd ~/Llama && {script} {tail}")
     assert "pgrep -x llama-server" in ready and "http://192.168.1.200:8000/v1/models" in ready
     assert [timeout for _, timeout in fake_runner.calls] == [60, 30, 60, 600]
     out = job["output_tail"]
@@ -354,8 +369,22 @@ async def test_llama_run_with_options(client, fake_runner, options, tail):
     assert job["state"] == "succeeded"
     assert job["options"] == {**{"context": "256k", "kv8": "off", "mtp": "off", "batch": "2048"}, **options}
     run = fake_runner.remote_commands[2]
-    assert run.endswith(f"; cd ~/Llama && ./run-gemma-4-31b.sh -port 8000 -host 192.168.1.200 -qat4bit {tail}")
+    assert run.endswith(
+        f"; cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port 8000 -host 192.168.1.200 {tail}")
     assert "  " not in run  # the unchecked flags add nothing: no double spaces
+
+
+@pytest.mark.parametrize(("options", "tail"), [
+    ({"mtp": "off"}, "-ctx 786432 -batch 512"),          # MTP back on
+    ({"context": "256k", "batch": "2048"}, "-ctx 262144 -batch 2048 -no-mtp"),
+    ({"kv8": "on"}, "-ctx 786432 -batch 512 -kv8 -no-mtp"),
+])
+async def test_qwen4_run_overrides_its_defaults(client, fake_runner, options, tail):
+    r = await client.post(f"{LLAMA}/run", json={"variant": "qwen4_q8", "options": options})
+    job = await wait_done(client, r.json()["job_id"])
+    assert job["state"] == "succeeded"
+    assert fake_runner.remote_commands[2].endswith(
+        f"; cd ~/Llama && ./run-model.sh -model-family qwen4 -port 8000 -host 192.168.1.200 {tail}")
 
 
 @pytest.mark.parametrize("options", [{"context": "33k"}, {"kv8": "yes"},
@@ -371,7 +400,7 @@ async def test_llama_busy_port_stops_the_run(client, fake_runner):
     r = await client.post(f"{LLAMA}/run", json={"variant": "qwen-q8"})
     job = await wait_done(client, r.json()["job_id"])
     assert job["state"] == "failed"
-    assert len(fake_runner.calls) == 2  # stop + port check: run-qwen3.8-27b.sh never ran
+    assert len(fake_runner.calls) == 2  # stop + port check: run-model.sh never ran
 
 
 async def test_llama_dying_server_fails_the_run(client, fake_runner):

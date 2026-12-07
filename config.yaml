@@ -41,43 +41,45 @@ tabs:
         description: "Models: Qwen3.8-27B, Gemma-4-31B-it, Qwen4-35B-A3B"
         variants_legend: Model
         port: 8000          # the -port of the scripts and the port the app scrapes
-        # The run-*.sh scripts start llama-server in the background and return at
-        # once; they write ./llama-server-<timestamp>.log, hence the cd. `ready` makes
-        # Run fail at once if this port is taken (Strata uses it too), then wait for
-        # /v1/models. Run = stop (killall) then the chosen variant.
+        # run-model.sh -model-family <qwen4|qwen3|gemma> [-quant-model] starts llama-server
+        # in the background and returns at once; it writes ./llama-server-<timestamp>.log,
+        # hence the cd. `ready` makes Run fail at once if this port is taken (Strata uses
+        # it too), then wait for /v1/models. Run = stop (killall) then the chosen variant.
         stop_before_run: true
         run_timeout: 60
         stop_timeout: 60
         default_variant: qwen-q8
         variants:           # in the order of the radio buttons
-          qwen4_q8:            # run-qwen4.sh ignores these flags: it keeps its own settings
+          qwen4_q8:         # MTP embedded in the gguf; split layer (the script's default)
             label: "Qwen4-35B-A3B · 8 bit (UD-Q8_K_XL)"
             model: Qwen4-35B-A3B UD-Q8_K_XL
-            command: cd ~/Llama && ./run-qwen4.sh -8bit -kv16 -port {port} -host 192.168.1.200 -ctx 768000 -fake {context}{batch}{kv8}{mtp}
-          qwen4_q6:            # run-qwen4.sh ignores these flags: it keeps its own settings
+            # Qwen4 only: 768k of context, and no MTP (it slows generation on the PC:
+            # 33 → 44 tok/s without). mtp "on" = the "off" box checked (-no-mtp).
+            # Batch 512: at 768k a 1024 batch leaves no room on GPU 0 for the 3.6 GB
+            # compute buffer (failed to allocate compute pp buffers).
+            defaults: { context: 768k, mtp: "on", batch: "512" }
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+          qwen4_q6:         # -quant-model → UD-Q6_K_XL
             label: "Qwen4-35B-A3B · 6 bit (UD-Q6_K_XL)"
             model: Qwen4-35B-A3B UD-Q6_K_XL
-            command: cd ~/Llama && ./run-qwen4.sh -kv16 -port {port} -host 192.168.1.200 -ctx 768000 -fake {context}{batch}{kv8}{mtp}
+            defaults: { context: 768k, mtp: "on" }   # 6 bit: room for the 2048 batch
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
           qwen-q8:          # MTP embedded in the gguf
             label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
-            #command: cd ~/Llama && ./run-qwen3.8-27b.sh -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
-            command: cd ~/Llama && ./run-model.sh -model qwen -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
-          qwen-q4:          # + MTP drafter gguf
+            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+          qwen-q4:          # -quant-model → UD-Q4_K_XL + drafter mtp-Qwen3.8-27B-Q4_0
             label: "Qwen3.8-27B · 4 bit (UD-Q4_K_XL)"
             model: Qwen3.8-27B UD-Q4_K_XL
-            #command: cd ~/Llama && ./run-qwen3.8-27b.sh -port {port} -host 192.168.1.200 -4bit -ctx {context} -batch {batch}{kv8}{mtp}
-            command: cd ~/Llama && ./run-model.sh -model qwen -4bit -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
           gemma-q8:         # + MTP drafter mtp-gemma-4-31B-it-Q8_0
             label: "Gemma-4-31B-it · 8 bit (UD-Q8_K_XL)"
             model: Gemma-4-31B-it UD-Q8_K_XL
-            #command: cd ~/Llama && ./run-gemma-4-31b.sh -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
-            command: cd ~/Llama && ./run-model.sh -model gemma -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
-          gemma-q4:         # + MTP drafter mtp-gemma-4-31B-it-Q4_0
+            command: cd ~/Llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+          gemma-q4:         # -quant-model → QAT UD-Q4_K_XL + drafter mtp-gemma-4-31B-it-Q4_0
             label: "Gemma-4-31B-it · 4 bit (QAT UD-Q4_K_XL)"
             model: Gemma-4-31B-it QAT UD-Q4_K_XL
-            #command: cd ~/Llama && ./run-gemma-4-31b.sh -port {port} -host 192.168.1.200 -qat4bit -ctx {context} -batch {batch}{kv8}{mtp}
-            command: cd ~/Llama && ./run-model.sh -model gemma -split tensor -port {port} -host 192.168.1.200 -qat4bit -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
         options:            # the {…} in the commands above
           context:          # tokens: the radio buttons show the ids
             legend: Context
@@ -88,6 +90,7 @@ tabs:
               64k: 65536
               128k: 131072
               256k: 262144
+              768k: 786432    # Qwen4's default (variant defaults); too much for the others
           kv8:              # a checkbox: checked adds the flag, unchecked adds nothing
             kind: checkbox
             legend: KV cache

@@ -41,21 +41,31 @@ def test_repo_config_loads():
     assert strata.description == "Models: Qwen3.8-Flash-Next (various quants)"
     assert strata.ready.url == "http://192.168.1.200:8000/v1/models" and strata.ready.process is None
     llama = linux.section("llama-server")
-    assert list(llama.variants) == ["qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
+    assert list(llama.variants) == [
+        "qwen4_q8", "qwen4_q6", "qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
     assert llama.default_variant == "qwen-q8"
-    assert llama.variants["qwen-q8"].command == (
-        "cd ~/Llama && ./run-qwen3.8-27b.sh -port 8000 -host 192.168.1.200 "
-        "-ctx {context} -batch {batch}{kv8}{mtp}")
-    assert llama.variants["qwen-q4"].command.endswith("-4bit -ctx {context} -batch {batch}{kv8}{mtp}")
-    assert llama.variants["gemma-q8"].command == (
-        "cd ~/Llama && ./run-gemma-4-31b.sh -port 8000 -host 192.168.1.200 "
-        "-ctx {context} -batch {batch}{kv8}{mtp}")
-    assert llama.variants["gemma-q4"].command.endswith("-qat4bit -ctx {context} -batch {batch}{kv8}{mtp}")
+    # One script for every model: run-model.sh -model-family <family> [-quant-model].
+    tail = " -port 8000 -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}"
+    assert {v: c.command for v, c in llama.variants.items()} == {
+        "qwen4_q8": "cd ~/Llama && ./run-model.sh -model-family qwen4" + tail,
+        "qwen4_q6": "cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model" + tail,
+        "qwen-q8": "cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor" + tail,
+        "qwen-q4": "cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor" + tail,
+        "gemma-q8": "cd ~/Llama && ./run-model.sh -model-family gemma -split tensor" + tail,
+        "gemma-q4": "cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor" + tail,
+    }
     assert llama.variants["gemma-q4"].model == "Gemma-4-31B-it QAT UD-Q4_K_XL"
     assert list(llama.options) == ["context", "kv8", "mtp", "batch"]
     context = llama.options["context"]
     assert context.kind == "radio" and context.default == "256k"
-    assert [c.value for c in context.choices.values()] == ["32768", "65536", "131072", "262144"]
+    assert [c.value for c in context.choices.values()] == ["32768", "65536", "131072", "262144", "786432"]
+    # Qwen4 only: 768k and no MTP by default.
+    for variant, batch in (("qwen4_q8", "512"), ("qwen4_q6", "2048")):
+        assert llama.choose({}, variant) == {"context": "768k", "kv8": "off", "mtp": "on", "batch": batch}
+    assert all(not llama.variants[v].defaults for v in llama.variants if not v.startswith("qwen4"))
+    assert llama.command("qwen4_q6", llama.choose({}, "qwen4_q6")) == (
+        "cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port 8000 -host 192.168.1.200 "
+        "-ctx 786432 -batch 2048 -no-mtp")
     kv8, mtp = llama.options["kv8"], llama.options["mtp"]
     assert kv8.kind == "checkbox" and kv8.default is None and kv8.choices["on"].value == " -kv8"
     assert mtp.kind == "checkbox" and mtp.choices["on"].value == " -no-mtp"
@@ -65,11 +75,11 @@ def test_repo_config_loads():
     # Default Run: 256k of context, 2048 physical batch, the usual KV cache,
     # speculative decoding on.
     assert llama.command("qwen-q8", llama.choose({})) == (
-        "cd ~/Llama && ./run-qwen3.8-27b.sh -port 8000 -host 192.168.1.200 -ctx 262144 -batch 2048")
+        "cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port 8000 -host 192.168.1.200 -ctx 262144 -batch 2048")
     assert llama.command("gemma-q4", llama.choose(
         {"context": "256k", "kv8": "on", "mtp": "on", "batch": "512"})) == (
-        "cd ~/Llama && ./run-gemma-4-31b.sh -port 8000 -host 192.168.1.200 "
-        "-qat4bit -ctx 262144 -batch 512 -kv8 -no-mtp")
+        "cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port 8000 -host 192.168.1.200 "
+        "-ctx 262144 -batch 512 -kv8 -no-mtp")
     assert llama.stop.startswith("killall ") and llama.stop_before_run
     assert llama.ready.port == 8000 and llama.ready.process == "llama-server"
     assert llama.running == "pgrep -x llama-server >/dev/null"
@@ -164,6 +174,35 @@ def test_choose_refuses(requested, match):
     section = Config.model_validate(with_options()).tabs[0].sections[0]
     with pytest.raises(ValueError, match=match):
         section.choose(requested)
+
+
+def with_variant_defaults(defaults):
+    data = with_options(default=None)
+    section = data["tabs"][0]["sections"][0]
+    section["variants"] = {"a": "run -ctx {context}{mtp}",
+                           "b": {"command": "run -ctx {context}{mtp}", "defaults": defaults}}
+    section["options"]["mtp"] = {"legend": "MTP", "kind": "checkbox", "default": "on",
+                                 "choices": {"on": " -no-mtp"}}
+    return data
+
+
+def test_variant_defaults():
+    section = Config.model_validate(with_variant_defaults({"context": "small", "mtp": "off"})).tabs[0].sections[0]
+    # a: the options' defaults (the context has none: it must be chosen).
+    with pytest.raises(ValueError, match="Choose a value for Context"):
+        section.choose({}, "a")
+    assert section.choose({"context": "big"}, "a") == {"context": "big", "mtp": "on"}
+    # b: its own, which a Run can still override.
+    assert section.defaults("b") == {"context": "small", "mtp": "off"}
+    assert section.choose({}, "b") == {"context": "small", "mtp": "off"}
+    assert section.command("b", section.choose({}, "b")) == "run -ctx 65536"
+    assert section.choose({"context": "big", "mtp": "on"}, "b") == {"context": "big", "mtp": "on"}
+
+
+@pytest.mark.parametrize("defaults", [{"ctx": "big"}, {"context": "huge"}, {"context": "off"}, {"mtp": "yes"}])
+def test_variant_defaults_must_be_choices(defaults):
+    with pytest.raises(ValidationError):
+        Config.model_validate(with_variant_defaults(defaults))
 
 
 def test_option_without_default_must_be_chosen():
@@ -313,7 +352,7 @@ def test_repo_config_port_is_one_edit(tmp_path):
     config = load_config(path)
     llama = config.tab("linux").section("llama-server")
     assert llama.command("qwen-q8", llama.choose({})).startswith(
-        "cd ~/Llama && ./run-qwen3.8-27b.sh -port 9100 -host 192.168.1.200")
+        "cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port 9100 -host 192.168.1.200")
     assert llama.ready.url == "http://192.168.1.200:9100/v1/models" and llama.ready.port == 9100
     assert llama.metrics.url == "http://192.168.1.200:9100"
     assert llama.endpoint == "192.168.1.200:9100"

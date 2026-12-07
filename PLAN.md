@@ -1215,3 +1215,92 @@ poi:
 ```bash
 ~/llm-console/gateway/install.sh --tailscale
 ```
+
+---
+
+## 22. llama-server: un solo script, `run-model.sh` (07/12/2026)
+
+### 22.1 Richiesta
+
+Tutte le varianti della sezione llama-server (Tab Linux) usano `~/Llama/run-model.sh`, al posto di
+`run-model.sh` per Qwen3.8/Gemma e `run-qwen4.sh` per Qwen4.
+
+### 22.2 Lo script (repo Llama, `166aa3d` + correzioni)
+
+`run-model.sh -model-family <qwen4|qwen3|gemma> [-quant-model] [-split …] -port … -host … -ctx …
+-batch … [-kv8] [-no-mtp]`; avvia llama-server in background ed esce, log in
+`./llama-server-<timestamp>.log`.
+
+| Variante | Argomenti | Modello | MTP |
+|---|---|---|---|
+| `qwen4_q8` | `-model-family qwen4` | Qwen4-35B-A3B-UD-Q8_K_XL (split layer) | nel gguf |
+| `qwen4_q6` | `-model-family qwen4 -quant-model` | Qwen4-35B-A3B-UD-Q6_K_XL (split layer) | nel gguf |
+| `qwen-q8` | `-model-family qwen3 -split tensor` | Qwen3.8-27B-UD-Q8_K_XL | nel gguf |
+| `qwen-q4` | `-model-family qwen3 -quant-model -split tensor` | Qwen3.8-27B-UD-Q4_K_XL | `mtp-Qwen3.8-27B-Q4_0` |
+| `gemma-q8` | `-model-family gemma -split tensor` | gemma-4-31B-it-UD-Q8_K_XL | `mtp-gemma-4-31B-it-Q8_0` |
+| `gemma-q4` | `-model-family gemma -quant-model -split tensor` | gemma-4-31B-it-qat-UD-Q4_K_XL | `mtp-gemma-4-31B-it-Q4_0` |
+
+Corretti nello script (provati a secco sul PC con `-llama-server /bin/echo`):
+
+- `qwen3` usava `$quant4`, mai definita: con `set -u` lo script usciva subito (rc=1) per **entrambe**
+  le varianti Qwen3.8 → `$quant`;
+- `qwen4 -quant-model` leggeva `$mtp_md` non impostata (rc=1) → `mtp_md=""` prima del `case`;
+- il messaggio "Invalid model family" usava `$model` (non impostata) → `$family`;
+- l'help diceva `-model-quant` e `<gemma|qwen>`, lo script accetta `-quant-model` e
+  `<gemma|qwen3|qwen4>`.
+
+### 22.3 Cosa cambia per Qwen4 rispetto a `run-qwen4.sh`
+
+`run-qwen4.sh` ignorava le opzioni del dialog e teneva le sue: ora valgono quelle della sezione.
+
+- **Contesto**: prima sempre 768000; ora quello scelto, default 768k = 786432 (§22.4).
+- **KV cache**: prima f16 (`-kv16`); ora f16, o q8_0 con la spunta.
+- **MTP**: spento come prima, ora come default della variante (§22.4).
+- **Batch**: prima `-b 4096 -ub 1024`; ora `-b 4096 -ub {batch}`.
+- Non ci sono più: `--no-context-shift`, `--fit-ctx`, `--fit-target 992`, `--slot-save-path`,
+  `--reasoning-budget 32768`, `--chat-template-kwargs '{"preserve_thinking": true}'`; `--fit` passa
+  da off a on.
+
+Prova sul PC (07/12, script corretto, opzioni di default dell'app: 256k, batch 2048, KV f16, MTP):
+Qwen4 8 bit pronto in 15 s; il gguf ha `nextn_predict_layers = 1`, quindi l'MTP parte senza drafter
+esterno; ~33 tok/s, 78 draft accettate su 216 (36%).
+
+### 22.4 Default per Qwen4: 768k di contesto, senza MTP (richiesta del 07/12)
+
+Le opzioni del dialog avevano un solo default per sezione. Ora una variante può avere i suoi:
+`defaults: {option id: choice id}` (`"off"` = checkbox non marcata), validati come le scelte.
+
+- **Server** (`config.py`, `main.py`): `Section.choose(requested, variant)` usa i default della
+  variante dove ci sono, altrimenti quelli dell'opzione; `/api/config` manda `defaults` solo per le
+  varianti che ne hanno.
+- **Dialog** (`app.js`): all'apertura e quando si cambia modello si selezionano i default della
+  variante. Cambiando modello si toccano solo le opzioni per cui la variante precedente o la nuova
+  hanno un default proprio; le altre restano come scelte (es. la spunta KV 8 bit).
+- **`config.yaml`**: nuova scelta di contesto `768k: 786432` (selezionabile per tutti, ma Qwen3.8 e
+  Gemma non ci stanno in memoria);
+  - `qwen4_q8`: `{context: 768k, mtp: "on", batch: "512"}` → `-ctx 786432 -batch 512 -no-mtp`;
+  - `qwen4_q6`: `{context: 768k, mtp: "on"}` → `-ctx 786432 -batch 2048 -no-mtp`.
+
+Prove sul PC (07/12, script corretto, KV f16):
+
+| Modello | Contesto | Batch | Esito |
+|---|---|---|---|
+| Qwen4 8 bit | 786432 | 2048 | fallisce: compute buffer 7216 MiB, liberi 3474 su GPU 0 |
+| Qwen4 8 bit | 786432 | 1024 | fallisce: compute buffer 3617 MiB, liberi 3474 |
+| Qwen4 8 bit | 786432 | 512 | pronto in 15 s, compute buffer 1818 MiB; **43,8 tok/s senza MTP** (33 con MTP) |
+| Qwen4 6 bit | 786432 | 2048 | pronto in 12 s |
+
+Il messaggio d'errore nel log è `failed to allocate compute pp buffers`: con la 8 bit a 768k
+bisogna restare a batch 512, oppure usare la KV a 8 bit.
+
+Prova nel browser (preview dry-run): Qwen4 8 bit → 768k, MTP off, batch 512; la spunta KV 8 bit resta
+passando a Qwen4 6 bit (batch 2048) e a Gemma (256k, MTP on); il Run genera
+`./run-model.sh -model-family qwen4 -port 8000 -host 192.168.1.200 -ctx 786432 -batch 512 -no-mtp`.
+
+### 22.5 Criteri di accettazione (dopo il deploy)
+
+- [ ] Correzioni di `run-model.sh` committate e pushate nel repo Llama, `git pull` in `~/Llama` sul PC.
+- [ ] Deploy della config su raspy; dalla console, Run di ciascuna delle sei varianti con i default:
+      `succeeded`, e la riga di stato mostra il modello giusto.
+- [ ] Qwen4 8 bit con i default (768k, MTP off, batch 512): `succeeded`, nessuna percentuale MTP
+      nella riga live.

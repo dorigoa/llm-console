@@ -101,6 +101,10 @@ class Variant(_Model):
     # The model this variant serves, for the status line ("Strata is launching
     # <model>…", "<model> is ready to serve requests"); None = the label.
     model: str | None = None
+    # Option id -> choice id ("off" for an unchecked checkbox): the defaults of
+    # this variant where they differ from the option's own default, e.g. a model
+    # that wants a larger context and no MTP.
+    defaults: dict[Ident, Ident] = Field(default_factory=dict)
 
 
 class Choice(_Model):
@@ -339,8 +343,28 @@ class Section(_Model):
                                  f"not use {', '.join('{' + m + '}' for m in sorted(missing))}")
         return self
 
-    def choose(self, requested: dict[str, str]) -> dict[str, str]:
-        """Option id -> choice id for a Run: the requested ones, else the defaults.
+    @model_validator(mode="after")
+    def _variant_defaults_are_choices(self) -> Section:
+        for variant_id, variant in self.variants.items():
+            for option_id, choice in variant.defaults.items():
+                option = self.options.get(option_id)
+                if option is None:
+                    raise ValueError(f"section {self.id!r}, variant {variant_id!r}: "
+                                     f"default for unknown option {option_id!r}")
+                if choice not in option.choices and not (option.kind == "checkbox" and choice == OFF):
+                    raise ValueError(f"section {self.id!r}, variant {variant_id!r}: default "
+                                     f"{choice!r} is not a choice of {option_id!r}")
+        return self
+
+    def defaults(self, variant_id: str | None = None) -> dict[str, str | None]:
+        """Option id -> default choice id: the variant's, else the option's."""
+        own = self.variants[variant_id].defaults if variant_id in self.variants else {}
+        return {option_id: own.get(option_id, option.default)
+                for option_id, option in self.options.items()}
+
+    def choose(self, requested: dict[str, str], variant_id: str | None = None) -> dict[str, str]:
+        """Option id -> choice id for a Run: the requested ones, else the defaults
+        (those of the variant being run, where it has its own).
 
         A checkbox is "off" when unchecked, omitted, or left to a missing default.
         ValueError for an unknown option or choice, or a radio option with no
@@ -348,16 +372,17 @@ class Section(_Model):
         """
         if unknown := set(requested) - set(self.options):
             raise ValueError(f"Unknown option: {', '.join(sorted(unknown))}")
+        defaults = self.defaults(variant_id)
         chosen = {}
         for option_id, option in self.options.items():
             if option.kind == "checkbox":
                 on = next(iter(option.choices))
-                value = requested.get(option_id, option.default)
+                value = requested.get(option_id, defaults[option_id])
                 if value not in (None, OFF, on):
                     raise ValueError(f"Unknown {option.legend} choice: {value}")
                 chosen[option_id] = on if value == on else OFF
                 continue
-            choice = requested.get(option_id, option.default)
+            choice = requested.get(option_id, defaults[option_id])
             if choice is None:
                 raise ValueError(f"Choose a value for {option.legend}")
             if choice not in option.choices:

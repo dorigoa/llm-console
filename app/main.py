@@ -82,7 +82,8 @@ def _config_view(config: Config, dry_run: bool) -> dict:
                     "label": s.label,
                     "description": s.description,
                     "variants_legend": s.variants_legend,
-                    "variants": [{"id": k, "label": v.label or k, "model": v.model or v.label or k}
+                    "variants": [{"id": k, "label": v.label or k, "model": v.model or v.label or k,
+                                  **({"defaults": v.defaults} if v.defaults else {})}
                                  for k, v in s.variants.items()],
                     "default_variant": s.default_variant,
                     "options": [
@@ -200,7 +201,7 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
         if body.variant not in section.variants:
             raise HTTPException(400, f"Unknown variant: {body.variant}")
         try:
-            chosen = section.choose(body.options)
+            chosen = section.choose(body.options, body.variant)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         try:

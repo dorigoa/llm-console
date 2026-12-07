@@ -389,8 +389,18 @@ class RunDialog {
     this.optionsEl = document.getElementById("run-options");
     this.confirm = document.getElementById("run-confirm");
     this.card = null;
+    this.variant = null;
 
     document.getElementById("run-cancel").addEventListener("click", () => this.el.close());
+    // Another model: the options it (or the previous one) has its own default for
+    // follow the new model; the others keep what was chosen.
+    this.radios.addEventListener("change", () => {
+      const previous = this.variant;
+      this.variant = this.selected();
+      const ids = new Set([...Object.keys(this.variantDefaults(previous)),
+                           ...Object.keys(this.variantDefaults(this.variant))]);
+      this.applyDefaults(this.variant, ids);
+    });
     this.form.addEventListener("change", () => { this.confirm.disabled = !this.complete(); });
     // A click on the backdrop (outside the form) closes the dialog.
     this.el.addEventListener("click", (e) => { if (e.target === this.el) this.el.close(); });
@@ -405,6 +415,24 @@ class RunDialog {
   selected() {
     const input = this.radios.querySelector("input:checked");
     return input ? input.value : null;
+  }
+
+  // Option id -> choice id that this variant has instead of the option's default.
+  variantDefaults(variantId) {
+    const variant = this.card && this.card.section.variants.find((v) => v.id === variantId);
+    return (variant && variant.defaults) || {};
+  }
+
+  // Selects the defaults of `variantId` in the options named in `ids` (all if null).
+  applyDefaults(variantId, ids = null) {
+    const own = this.variantDefaults(variantId);
+    for (const option of this.card.section.options || []) {
+      if (ids && !ids.has(option.id)) continue;
+      const want = option.id in own ? own[option.id] : option.default;
+      for (const input of this.optionsEl.querySelectorAll(`input[name="option-${CSS.escape(option.id)}"]`)) {
+        input.checked = input.value === want;
+      }
+    }
   }
 
   // Option id -> chosen choice id (a checkbox, checked or not, always has one;
@@ -465,6 +493,8 @@ class RunDialog {
       fieldset.append(radios);
       return fieldset;
     }));
+    this.variant = this.selected();
+    this.applyDefaults(this.variant);
     this.confirm.disabled = !this.complete();
     this.el.showModal();
   }
