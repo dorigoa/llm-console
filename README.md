@@ -290,7 +290,7 @@ fields:
 
 | Field | Meaning |
 |---|---|
-| `variants` | Variant id → remote command, or `{command, label, model, defaults}`, in the order of the radio buttons. `label` is the radio text; `model` names the model in the status line ("Strata is launching *model*…", then "*model* is ready to serve requests"). `defaults` (option id → choice id, `"off"` for an unchecked checkbox) replaces the options' own defaults for this variant: a Run that does not name a choice gets it, and choosing the variant in the dialog selects it (options that neither variant has a default of its own for keep what was chosen). Example: Qwen4 in llama-server, `{context: 768k, mtp: "on", batch: "512"}`. |
+| `variants` | Variant id → remote command, or `{command, label, model, defaults}`, in the order of the radio buttons. `label` is the radio text; `model` names the model in the status line ("Strata is launching *model*…", then "*model* is ready to serve requests"). `defaults` (option id → choice id, `"off"` for an unchecked checkbox) replaces the options' own defaults for this variant: a Run that does not name a choice gets it, and choosing the variant in the dialog selects it (options that neither variant has a default of its own for keep what was chosen). Example: Qwen4 in llama-server, `{context: 768k, mtp: "on"}`. |
 | `stop` | Remote command run by Stop. |
 | `description` | One line under the card title and in the Run dialog, e.g. the models served. |
 | `variants_legend` | Legend over the radio buttons (default "Quantization"). |

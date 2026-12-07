@@ -45,7 +45,7 @@ def test_repo_config_loads():
         "qwen4_q8", "qwen4_q6", "qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
     assert llama.default_variant == "qwen-q8"
     # One script for every model: run-model.sh -model-family <family> [-quant-model].
-    tail = " -port 8000 -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}"
+    tail = " -port 8000 -host 192.168.1.200 -ctx {context}{kv8}{mtp}"
     assert {v: c.command for v, c in llama.variants.items()} == {
         "qwen4_q8": "cd ~/Llama && ./run-model.sh -model-family qwen4" + tail,
         "qwen4_q6": "cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model" + tail,
@@ -55,31 +55,29 @@ def test_repo_config_loads():
         "gemma-q4": "cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor" + tail,
     }
     assert llama.variants["gemma-q4"].model == "Gemma-4-31B-it QAT UD-Q4_K_XL"
-    assert list(llama.options) == ["context", "kv8", "mtp", "batch"]
+    # No batch option: run-model.sh keeps its own (-ub 512).
+    assert list(llama.options) == ["context", "kv8", "mtp"]
     context = llama.options["context"]
     assert context.kind == "radio" and context.default == "256k"
-    assert [c.value for c in context.choices.values()] == ["32768", "65536", "131072", "262144", "786432"]
+    assert [c.value for c in context.choices.values()] == [
+        "32768", "65536", "131072", "262144", "786432", "1048576"]
+    assert context.choices["1024k"].label == "1M"
     # Qwen4 only: 768k and no MTP by default.
-    for variant, batch in (("qwen4_q8", "512"), ("qwen4_q6", "2048")):
-        assert llama.choose({}, variant) == {"context": "768k", "kv8": "off", "mtp": "on", "batch": batch}
+    for variant in ("qwen4_q8", "qwen4_q6"):
+        assert llama.choose({}, variant) == {"context": "768k", "kv8": "off", "mtp": "on"}
     assert all(not llama.variants[v].defaults for v in llama.variants if not v.startswith("qwen4"))
     assert llama.command("qwen4_q6", llama.choose({}, "qwen4_q6")) == (
         "cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port 8000 -host 192.168.1.200 "
-        "-ctx 786432 -batch 2048 -no-mtp")
+        "-ctx 786432 -no-mtp")
     kv8, mtp = llama.options["kv8"], llama.options["mtp"]
     assert kv8.kind == "checkbox" and kv8.default is None and kv8.choices["on"].value == " -kv8"
     assert mtp.kind == "checkbox" and mtp.choices["on"].value == " -no-mtp"
-    batch = llama.options["batch"]
-    assert batch.kind == "radio" and batch.default == "2048"
-    assert [c.value for c in batch.choices.values()] == ["512", "1024", "2048"]
-    # Default Run: 256k of context, 2048 physical batch, the usual KV cache,
-    # speculative decoding on.
+    # Default Run: 256k of context, the usual KV cache, speculative decoding on.
     assert llama.command("qwen-q8", llama.choose({})) == (
-        "cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port 8000 -host 192.168.1.200 -ctx 262144 -batch 2048")
-    assert llama.command("gemma-q4", llama.choose(
-        {"context": "256k", "kv8": "on", "mtp": "on", "batch": "512"})) == (
+        "cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port 8000 -host 192.168.1.200 -ctx 262144")
+    assert llama.command("gemma-q4", llama.choose({"context": "256k", "kv8": "on", "mtp": "on"})) == (
         "cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port 8000 -host 192.168.1.200 "
-        "-ctx 262144 -batch 512 -kv8 -no-mtp")
+        "-ctx 262144 -kv8 -no-mtp")
     assert llama.stop.startswith("killall ") and llama.stop_before_run
     assert llama.ready.port == 8000 and llama.ready.process == "llama-server"
     assert llama.running == "pgrep -x llama-server >/dev/null"

@@ -1280,6 +1280,7 @@ Le opzioni del dialog avevano un solo default per sezione. Ora una variante può
   Gemma non ci stanno in memoria);
   - `qwen4_q8`: `{context: 768k, mtp: "on", batch: "512"}` → `-ctx 786432 -batch 512 -no-mtp`;
   - `qwen4_q6`: `{context: 768k, mtp: "on"}` → `-ctx 786432 -batch 2048 -no-mtp`.
+  (Il batch è stato poi tolto dal dialog, §22.5.)
 
 Prove sul PC (07/12, script corretto, KV f16):
 
@@ -1297,10 +1298,35 @@ Prova nel browser (preview dry-run): Qwen4 8 bit → 768k, MTP off, batch 512; l
 passando a Qwen4 6 bit (batch 2048) e a Gemma (256k, MTP on); il Run genera
 `./run-model.sh -model-family qwen4 -port 8000 -host 192.168.1.200 -ctx 786432 -batch 512 -no-mtp`.
 
-### 22.5 Criteri di accettazione (dopo il deploy)
+### 22.5 Contesto 1M e niente più batch nel dialog (richiesta del 07/12)
+
+- **Contesto**: nuova scelta `1024k: {value: 1048576, label: "1M"}`, il massimo di Qwen4
+  (`n_ctx_train`). L'id è `1024k` perché gli id sono minuscoli; il dialog e la riga di stato mostrano
+  "1M".
+- **Batch**: tolta l'opzione "Physical batch" e il `-batch {batch}` dai sei comandi. Vale il default
+  di `run-model.sh` (`-b 4096 -ub 512`), anche per Qwen4 6 bit (prima 2048). I default di Qwen4
+  restano `{context: 768k, mtp: "on"}`; a 768k la 8 bit ci sta con `-ub 512` (§22.4).
+
+Prove a 1M sul PC (07/12, `-ub 512`, MTP off):
+
+| Modello | KV | Esito |
+|---|---|---|
+| Qwen4 8 bit | f16 | fallisce: KV 10240 + 2560 MiB su GPU 0, restano 274 MiB per un compute buffer di 2400 |
+| Qwen4 8 bit | 8 bit | pronto in 15 s |
+| Qwen4 6 bit | f16 | pronto in 12 s |
+| Qwen4 6 bit | 8 bit | pronto in 12 s |
+
+Quindi a 1M la 8 bit richiede la spunta "KV cache 8 bit". Qwen3.8 e Gemma non ci stanno: come
+768k, la scelta è visibile anche per loro.
+
+Dialog (preview dry-run): Context mostra 32k…256k, 768k, 1M; nessun gruppo "Physical batch"; Qwen4
+6 bit con 1M genera `./run-model.sh -model-family qwen4 -quant-model -port 8000 -host 192.168.1.200
+-ctx 1048576 -no-mtp`, stato "(context 1M, mtp off)".
+
+### 22.6 Criteri di accettazione (dopo il deploy)
 
 - [ ] Correzioni di `run-model.sh` committate e pushate nel repo Llama, `git pull` in `~/Llama` sul PC.
 - [ ] Deploy della config su raspy; dalla console, Run di ciascuna delle sei varianti con i default:
       `succeeded`, e la riga di stato mostra il modello giusto.
-- [ ] Qwen4 8 bit con i default (768k, MTP off, batch 512): `succeeded`, nessuna percentuale MTP
-      nella riga live.
+- [ ] Qwen4 8 bit con i default (768k, MTP off): `succeeded`, nessuna percentuale MTP nella riga live.
+- [ ] Qwen4 6 bit a 1M: `succeeded`; Qwen4 8 bit a 1M con KV 8 bit: `succeeded`.

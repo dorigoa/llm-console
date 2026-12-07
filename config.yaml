@@ -55,31 +55,29 @@ tabs:
             model: Qwen4-35B-A3B UD-Q8_K_XL
             # Qwen4 only: 768k of context, and no MTP (it slows generation on the PC:
             # 33 → 44 tok/s without). mtp "on" = the "off" box checked (-no-mtp).
-            # Batch 512: at 768k a 1024 batch leaves no room on GPU 0 for the 3.6 GB
-            # compute buffer (failed to allocate compute pp buffers).
-            defaults: { context: 768k, mtp: "on", batch: "512" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            defaults: { context: 768k, mtp: "on" }
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
           qwen4_q6:         # -quant-model → UD-Q6_K_XL
             label: "Qwen4-35B-A3B · 6 bit (UD-Q6_K_XL)"
             model: Qwen4-35B-A3B UD-Q6_K_XL
-            defaults: { context: 768k, mtp: "on" }   # 6 bit: room for the 2048 batch
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            defaults: { context: 768k, mtp: "on" }
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
           qwen-q8:          # MTP embedded in the gguf
             label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
           qwen-q4:          # -quant-model → UD-Q4_K_XL + drafter mtp-Qwen3.8-27B-Q4_0
             label: "Qwen3.8-27B · 4 bit (UD-Q4_K_XL)"
             model: Qwen3.8-27B UD-Q4_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
           gemma-q8:         # + MTP drafter mtp-gemma-4-31B-it-Q8_0
             label: "Gemma-4-31B-it · 8 bit (UD-Q8_K_XL)"
             model: Gemma-4-31B-it UD-Q8_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
           gemma-q4:         # -quant-model → QAT UD-Q4_K_XL + drafter mtp-gemma-4-31B-it-Q4_0
             label: "Gemma-4-31B-it · 4 bit (QAT UD-Q4_K_XL)"
             model: Gemma-4-31B-it QAT UD-Q4_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context} -batch {batch}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
         options:            # the {…} in the commands above
           context:          # tokens: the radio buttons show the ids
             legend: Context
@@ -91,6 +89,7 @@ tabs:
               128k: 131072
               256k: 262144
               768k: 786432    # Qwen4's default (variant defaults); too much for the others
+              1024k: { value: 1048576, label: "1M" }   # Qwen4's maximum (n_ctx_train)
           kv8:              # a checkbox: checked adds the flag, unchecked adds nothing
             kind: checkbox
             legend: KV cache
@@ -103,14 +102,6 @@ tabs:
             description: Disable it to turn off speculative decoding.
             choices:
               "on": { value: " -no-mtp", label: "off" }
-          batch:
-            legend: Physical batch
-            description: "Prefill in chunks of this size: larger is faster for large prompts (more GPU memory)."
-            default: "2048"
-            choices:          # quoted: bare numbers are YAML integers, ids must be strings
-              "512": 512
-              "1024": 1024
-              "2048": 2048
         # -w: wait until it has exited (GPUs free); nothing running is not an error.
         stop: killall -q -w llama-server || true
         # Strata and llama-server use the same GPUs and port 8000: Run is refused
