@@ -55,13 +55,13 @@ tabs:
             model: Qwen4-35B-A3B UD-Q8_K_XL
             # Qwen4 only: 768k of context, and no MTP (it slows generation on the PC:
             # 33 → 44 tok/s without). mtp "on" = the "off" box checked (-no-mtp).
-            defaults: { context: 768k, mtp: "on" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
+            defaults: { context: 768k, mtp: "off" }
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host 192.168.1.200 -batch 512 -ctx {context}{kv8}{mtp}
           qwen4_q6:         # -quant-model → UD-Q6_K_XL
             label: "Qwen4-35B-A3B · 6 bit (UD-Q6_K_XL)"
             model: Qwen4-35B-A3B UD-Q6_K_XL
-            defaults: { context: 768k, mtp: "on" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
+            defaults: { context: 1M, mtp: "off" }
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -batch 1024 -ctx {context}{kv8}{mtp}
           qwen-q8:          # MTP embedded in the gguf
             label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
