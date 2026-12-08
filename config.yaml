@@ -61,7 +61,7 @@ tabs:
             label: "Qwen4-35B-A3B · 6 bit (UD-Q6_K_XL)"
             model: Qwen4-35B-A3B UD-Q6_K_XL
             defaults: { context: 1024k, mtp: "off" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -batch 1024 -ctx {context}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -batch 512 -ctx {context}{kv8}{mtp}
           qwen-q8:          # MTP embedded in the gguf
             label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
