@@ -217,7 +217,7 @@ tabs:
     sections:
       - id: turbofieldfare
         label: TurboFieldfare
-        description: "Models: Gemma-4-26B-A4B-it, Qwen3.6-35B-A3B"
+        description: "Models: Gemma-4-26B-A4B-it · Qwen3.6-35B-A3B"
         variants_legend: Model
         port: 8000          # the -port of the scripts and the port the app scrapes
         stop_before_run: true
@@ -257,7 +257,7 @@ tabs:
           timeout: 60
       - id: mlx-vlm         # mlx_vlm.server
         label: MLX
-        description: "Models: Gemma-4-31B-it, Qwen3.8-27B"
+        description: "Models: Gemma-4-31B-it · Qwen3.8-27B"
         variants_legend: Model
         port: 8000          # the -port of run-mlx.sh and the port the app scrapes
         stop_before_run: true
