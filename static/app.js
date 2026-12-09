@@ -381,6 +381,45 @@ function radioGroup(name, items, checked) {
   });
 }
 
+// The variants of the Run dialog as radio buttons: grouped by model family when
+// any variant names one, each group under its own titled band, in the order of
+// first appearance. A section where no variant has a family renders them flat,
+// as before. The radios keep the same name across groups: one selection overall.
+function variantRadios(section, checked) {
+  const groups = [];
+  const byFamily = new Map();
+  for (const variant of section.variants) {
+    const family = variant.family || null;
+    if (!byFamily.has(family)) {
+      const group = { family, variants: [] };
+      byFamily.set(family, group);
+      groups.push(group);
+    }
+    byFamily.get(family).variants.push(variant);
+  }
+  if (groups.length === 1 && groups[0].family === null) {
+    return radioGroup("variant", section.variants, checked);
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "variant-groups";
+  for (const group of groups) {
+    const box = document.createElement("section");
+    box.className = "variant-family";
+    if (group.family) {
+      const title = document.createElement("h3");
+      title.className = "family-title";
+      title.textContent = group.family;
+      box.append(title);
+    }
+    const radios = document.createElement("div");
+    radios.className = "radios";
+    radios.append(...radioGroup("variant", group.variants, checked));
+    box.append(radios);
+    wrap.append(box);
+  }
+  return [wrap];
+}
+
 class RunDialog {
   constructor() {
     this.el = document.getElementById("run-dialog");
@@ -462,7 +501,7 @@ class RunDialog {
     desc.textContent = card.section.description || "";
     desc.hidden = !card.section.description;
     document.getElementById("run-legend").textContent = card.section.variants_legend;
-    this.radios.replaceChildren(...radioGroup("variant", card.section.variants, card.section.default_variant));
+    this.radios.replaceChildren(...variantRadios(card.section, card.section.default_variant));
     this.optionsEl.replaceChildren(...(card.section.options || []).map((option) => {
       const fieldset = document.createElement("fieldset");
       const legend = document.createElement("legend");

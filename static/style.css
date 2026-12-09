@@ -448,6 +448,28 @@ legend {
 
 .radio input { margin: 0; accent-color: var(--run); }
 
+/* Run dialog, variants grouped by model family: one bordered box per family,
+   under a colored, high-contrast title band. The two band colors are fixed (not
+   theme variables) so they stay readable — and distinct — in both themes. */
+#run-radios:has(> .variant-groups) { display: block; }
+.variant-groups { display: grid; gap: 16px; }
+.variant-family {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.family-title {
+  margin: 0 0 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.variant-family:nth-of-type(odd) .family-title { background: #1f6fbf; }   /* blue */
+.variant-family:nth-of-type(even) .family-title { background: #7048b6; }  /* purple */
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;

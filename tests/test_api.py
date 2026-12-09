@@ -12,14 +12,17 @@ STRATA = "/api/sections/linux/strata"
 LLAMA = "/api/sections/linux/llama-server"
 TURBO = "/api/sections/mac/turbofieldfare"
 MLX = "/api/sections/mac/mlx-vlm"
-# The variant commands as the Run above builds them: the default KV cache (256k)
-# and the port of the section (8000).
+# The variant commands as the Run above builds them: the default KV cache (256k),
+# the address of the host of the tab ({host} replaced at load) and the port (8000).
 SCRIPTS = {
-    "iq4": "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context 256k --port 8000",
-    "q4": "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k --port 8000",
-    "q5": "~/Strata/run-unsloth.sh --model q5_k_xl --context 256k --port 8000",
-    "q6": "~/Strata/run-unsloth.sh --model q6_k_xl --context 256k --port 8000",
-    "q8": "~/Strata/run-unsloth.sh --model q8_k_xl --context 256k --port 8000",
+    "iq4": "~/Strata/run-strata.sh --model iq4_xs-v31 --host 192.168.1.200 --context 256k --port 8000",
+    "q4": "~/Strata/run-strata.sh --model q4_k_xl --host 192.168.1.200 --context 256k --port 8000",
+    "q5": "~/Strata/run-strata.sh --model q5_k_xl --host 192.168.1.200 --context 256k --port 8000",
+    "q6": "~/Strata/run-strata.sh --model q6_k_xl --host 192.168.1.200 --context 256k --port 8000",
+    "q8": "~/Strata/run-strata.sh --model q8_k_xl --host 192.168.1.200 --context 256k --port 8000",
+    "qwen4_q4": "~/Strata/run-strata.sh --model qwen4-q4 --host 192.168.1.200 --context 256k --port 8000",
+    "qwen4_q6": "~/Strata/run-strata.sh --model qwen4-q6 --host 192.168.1.200 --context 256k --port 8000",
+    "qwen4_q8": "~/Strata/run-strata.sh --model qwen4-q8 --host 192.168.1.200 --context 256k --port 8000",
 }
 
 
@@ -50,22 +53,35 @@ async def test_config_view(client):
     assert linux["label"] == "Linux"
     assert linux["host"]["address"] == "192.168.1.200"
     llama, strata = linux["sections"]
+    # Grouped by family in the Run dialog: Qwen3.8-27B, Qwen4-35B-A3B, Gemma-4-31B.
     assert [v["id"] for v in llama["variants"]] == [
-        "qwen4_q8", "qwen4_q6", "qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
-    # Only a variant with defaults of its own sends them.
-    assert llama["variants"][0]["defaults"] == {"context": "768k", "mtp": "on"}
-    assert llama["variants"][2] == {"id": "qwen-q8", "label": "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)",
-                                    "model": "Qwen3.8-27B UD-Q8_K_XL"}
+        "qwen-q8", "qwen-q4", "qwen4_q8", "qwen4_q6", "gemma-q8", "gemma-q4"]
+    assert [v.get("family") for v in llama["variants"]] == [
+        "Qwen3.8-27B"] * 2 + ["Qwen4-35B-A3B"] * 2 + ["Gemma-4-31B"] * 2
+    # Only a variant with defaults of its own sends them (the Qwen4 ones).
+    assert llama["variants"][2]["defaults"] == {"context": "768k", "mtp": "off"}
+    assert "defaults" not in llama["variants"][0]
+    assert llama["variants"][0] == {"id": "qwen-q8", "label": "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)",
+                                    "model": "Qwen3.8-27B UD-Q8_K_XL", "family": "Qwen3.8-27B"}
     assert llama["default_variant"] == "qwen-q8"
     assert llama["description"] == "Models: Qwen3.8-27B, Gemma-4-31B-it, Qwen4-35B-A3B"
     assert llama["variants_legend"] == "Model"
     assert llama["can_run"] and llama["can_stop"]
-    assert [v["id"] for v in strata["variants"]] == ["iq4", "q4", "q5", "q6", "q8"]
+    assert [v["id"] for v in strata["variants"]] == [
+        "iq4", "q4", "q5", "q6", "q8", "qwen4_q4", "qwen4_q6", "qwen4_q8"]
     assert strata["variants"][1] == {"id": "q4", "label": "q4 · UD-Q4_K_XL",
-                                     "model": "Qwen3.8-Flash-Next UD-Q4_K_XL"}
-    assert strata["variants"][-1] == {"id": "q8", "label": "q8 · Q8_0",
-                                      "model": "Qwen3.8-Flash-Next Q8_0"}
-    assert strata["description"] == "Models: Qwen3.8-Flash-Next (various quants)"
+                                     "model": "Qwen3.8-Flash-Next UD-Q4_K_XL",
+                                     "family": "Qwen3.8-Flash-Next"}
+    assert strata["variants"][-1] == {"id": "qwen4_q8", "label": "Qwen4-35B-A3B · q8",
+                                      "model": "Qwen4-35B-A3B q8",
+                                      "family": "Qwen4-35B-A3B"}
+    # The families, in the order of first appearance: the dialog groups by them.
+    assert [v.get("family") for v in strata["variants"]] == [
+        "Qwen3.8-Flash-Next"] * 5 + ["Qwen4-35B-A3B"] * 3
+    # No variant of the mac sections names a family: they render as before.
+    assert all("family" not in v for s in mac["sections"] for v in s["variants"])
+    assert strata["description"] == (
+        "Models: Qwen3.8-Flash-Next (various quants), Qwen4-35B-A3B (q4/q6/q8)")
     assert strata["variants_legend"] == "Quantization"
     assert strata["default_variant"] is None
     assert strata["can_run"] and strata["can_stop"]
@@ -86,10 +102,12 @@ async def test_config_view(client):
          "choices": [{"id": "on", "label": "off"}]},
     ] and strata["options"] == [{
         "id": "context", "legend": "KV cache",
-        "description": "Size of the KV cache in tokens: --context of both scripts; "
+        "description": "Size of the KV cache in tokens: --context of the scripts; "
                        "larger uses more memory for long prompts.",
         "kind": "radio", "default": "256k",
-        "choices": [{"id": "128k", "label": "128k"}, {"id": "256k", "label": "256k"}],
+        "choices": [{"id": "128k", "label": "128k"}, {"id": "256k", "label": "256k"},
+                    {"id": "512k", "label": "512k"}, {"id": "768k", "label": "768k"},
+                    {"id": "1m", "label": "1M"}],
     }]
     assert mac["label"] == "Mac"
     assert mac["host"]["address"] == "192.168.1.101"

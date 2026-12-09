@@ -49,35 +49,42 @@ tabs:
         run_timeout: 60
         stop_timeout: 60
         default_variant: qwen-q8
-        variants:           # in the order of the radio buttons
+        variants:           # in the order of the radio buttons, grouped by family
+          # in the Run dialog: Qwen3.8-27B, Qwen4-35B-A3B, Gemma-4-31B
+          qwen-q8:          # MTP embedded in the gguf
+            family: Qwen3.8-27B
+            label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
+            model: Qwen3.8-27B UD-Q8_K_XL
+            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+          qwen-q4:          # -quant-model → UD-Q4_K_XL + drafter mtp-Qwen3.8-27B-Q4_0
+            family: Qwen3.8-27B
+            label: "Qwen3.8-27B · 4 bit (UD-Q4_K_XL)"
+            model: Qwen3.8-27B UD-Q4_K_XL
+            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           qwen4_q8:         # MTP embedded in the gguf; split layer (the script's default)
+            family: Qwen4-35B-A3B
             label: "Qwen4-35B-A3B · 8 bit (UD-Q8_K_XL)"
             model: Qwen4-35B-A3B UD-Q8_K_XL
             # Qwen4 only: 768k of context, and no MTP (it slows generation on the PC:
             # 33 → 44 tok/s without). mtp "on" = the "off" box checked (-no-mtp).
             defaults: { context: 768k, mtp: "off" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host 192.168.1.200 -batch 512 -ctx {context}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
           qwen4_q6:         # -quant-model → UD-Q6_K_XL
+            family: Qwen4-35B-A3B
             label: "Qwen4-35B-A3B · 6 bit (UD-Q6_K_XL)"
             model: Qwen4-35B-A3B UD-Q6_K_XL
             defaults: { context: 1024k, mtp: "off" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host 192.168.1.200 -batch 512 -ctx {context}{kv8}{mtp}
-          qwen-q8:          # MTP embedded in the gguf
-            label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
-            model: Qwen3.8-27B UD-Q8_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
-          qwen-q4:          # -quant-model → UD-Q4_K_XL + drafter mtp-Qwen3.8-27B-Q4_0
-            label: "Qwen3.8-27B · 4 bit (UD-Q4_K_XL)"
-            model: Qwen3.8-27B UD-Q4_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
           gemma-q8:         # + MTP drafter mtp-gemma-4-31B-it-Q8_0
+            family: Gemma-4-31B
             label: "Gemma-4-31B-it · 8 bit (UD-Q8_K_XL)"
             model: Gemma-4-31B-it UD-Q8_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           gemma-q4:         # -quant-model → QAT UD-Q4_K_XL + drafter mtp-gemma-4-31B-it-Q4_0
+            family: Gemma-4-31B
             label: "Gemma-4-31B-it · 4 bit (QAT UD-Q4_K_XL)"
             model: Gemma-4-31B-it QAT UD-Q4_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host 192.168.1.200 -ctx {context}{kv8}{mtp}
+            command: cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
         options:            # the {…} in the commands above
           context:          # tokens: the radio buttons show the ids
             legend: Context
@@ -109,55 +116,63 @@ tabs:
         running: pgrep -x llama-server >/dev/null
         exclusive_with: [strata]
         # Live line: /slots (phase, tokens so far) and /metrics (MTP drafts).
-        metrics: { kind: llama-server, url: "http://192.168.1.200:{port}" }
+        metrics: { kind: llama-server, url: "http://{host}:{port}" }
         ready:
-          url: "http://192.168.1.200:{port}/v1/models"
+          url: "http://{host}:{port}/v1/models"
           process: llama-server
           timeout: 600      # seconds: loading a model takes ~10-25 s when cached
       - id: strata
         label: Strata
         description: "Models: Qwen3.8-Flash-Next (various quants), Qwen4-35B-A3B (q4/q6/q8)"
-        port: 8000          # the --port of run-unsloth.sh, and the port the app scrapes
-        # The same port llama-server uses: the two exclude each other. The scripts also
-        # take --host: both listen on 192.168.1.200 (not in the config, like --gpu and
-        # --kv, which they keep inside themselves).
+        port: 8000          # the --port of run-strata.sh, and the port the app scrapes
+        # The same port llama-server uses: the two exclude each other. run-strata.sh
+        # takes --host: {host} is the address of the host of the tab, replaced at load;
+        # --gpu and --kv stay inside the script.
         # Run = stop.sh (exit code ignored) then the chosen script: switching model is one click.
         stop_before_run: true
         run_timeout: 900    # seconds: model loading can take minutes
         stop_timeout: 120
         variants:           # in the order of the radio buttons
           iq4:
+            family: Qwen3.8-Flash-Next
             label: "iq4 · UD-IQ4_XS-v31"
             model: Qwen3.8-Flash-Next UD-IQ4_XS
-            command: ~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context} --port {port}
+            command: ~/Strata/run-strata.sh --model iq4_xs-v31 --host {host} --context {context} --port {port}
           q4:
+            family: Qwen3.8-Flash-Next
             label: "q4 · UD-Q4_K_XL"
             model: Qwen3.8-Flash-Next UD-Q4_K_XL
-            command: ~/Strata/run-unsloth.sh --model q4_k_xl --context {context} --port {port}
+            command: ~/Strata/run-strata.sh --model q4_k_xl --host {host} --context {context} --port {port}
           q5:
+            family: Qwen3.8-Flash-Next
             label: "q5 · UD-Q5_K_XL"
             model: Qwen3.8-Flash-Next UD-Q5_K_XL
-            command: ~/Strata/run-unsloth.sh --model q5_k_xl --context {context} --port {port}
+            command: ~/Strata/run-strata.sh --model q5_k_xl --host {host} --context {context} --port {port}
           q6:
+            family: Qwen3.8-Flash-Next
             label: "q6 · UD-Q6_K_XL"
             model: Qwen3.8-Flash-Next UD-Q6_K_XL
-            command: ~/Strata/run-unsloth.sh --model q6_k_xl --context {context} --port {port}
+            command: ~/Strata/run-strata.sh --model q6_k_xl --host {host} --context {context} --port {port}
           q8:               # the model on the PC is Q8_0 (models/Q8_0)
+            family: Qwen3.8-Flash-Next
             label: "q8 · Q8_0"
             model: Qwen3.8-Flash-Next Q8_0
-            command: ~/Strata/run-unsloth.sh --model q8_k_xl --context {context} --port {port}
-          qwen4_q4:           # run-strata.sh, not run-unsloth.sh
+            command: ~/Strata/run-strata.sh --model q8_k_xl --host {host} --context {context} --port {port}
+          qwen4_q4:
+            family: Qwen4-35B-A3B
             label: "Qwen4-35B-A3B · q4"
             model: Qwen4-35B-A3B q4
-            command: ~/Strata/run-strata.sh --model qwen4-q4 --context {context}
+            command: ~/Strata/run-strata.sh --model qwen4-q4 --host {host} --context {context} --port {port}
           qwen4_q6:
+            family: Qwen4-35B-A3B
             label: "Qwen4-35B-A3B · q6"
             model: Qwen4-35B-A3B q6
-            command: ~/Strata/run-strata.sh --model qwen4-q6 --context {context}
+            command: ~/Strata/run-strata.sh --model qwen4-q6 --host {host} --context {context} --port {port}
           qwen4_q8:
+            family: Qwen4-35B-A3B
             label: "Qwen4-35B-A3B · q8"
             model: Qwen4-35B-A3B q8
-            command: ~/Strata/run-strata.sh --model qwen4-q8 --context {context}
+            command: ~/Strata/run-strata.sh --model qwen4-q8 --host {host} --context {context} --port {port}
           # hy4:              # another model, another script: no --model, its own --context
           #   label: "Tencent / Hy-4"
           #   model: Tencent Hy-4
@@ -176,7 +191,7 @@ tabs:
         # strata launch --no-tui returns once the model answers: this only confirms
         # that the API does.
         ready:
-          url: "http://192.168.1.200:{port}/v1/models"
+          url: "http://{host}:{port}/v1/models"
           timeout: 120
         stop: ~/Strata/stop.sh
         # strata launch --status prints "<name>: <state> at <url>" for each launch in
@@ -188,7 +203,7 @@ tabs:
           printf '%s\n' "$out" | grep -qE ': (starting|ready) at '
         exclusive_with: [llama-server]
         # Live line: /metrics in JSON (what Strata's Monitor shows).
-        metrics: { kind: strata, url: "http://192.168.1.200:{port}" }
+        metrics: { kind: strata, url: "http://{host}:{port}" }
 
   - id: mac
     label: Mac

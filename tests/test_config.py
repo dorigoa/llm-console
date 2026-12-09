@@ -20,35 +20,45 @@ def test_repo_config_loads():
     linux = config.tab("linux")
     strata = linux.section("strata")
     # hy4 (another model, another script) is commented out in config.yaml: no Run for it.
-    assert list(strata.variants) == ["iq4", "q4", "q5", "q6", "q8"]
-    # {port} is already the section's port here: run-unsloth.sh gets --port 8000.
+    assert list(strata.variants) == ["iq4", "q4", "q5", "q6", "q8", "qwen4_q4", "qwen4_q6", "qwen4_q8"]
+    # run-strata.sh gets --host (the tab's host address, {host} replaced at load),
+    # --context (the choice id) and --port (the section's port, replaced at load).
     assert strata.variants["iq4"].command == (
-        "~/Strata/run-unsloth.sh --model iq4_xs-v31 --context {context} --port 8000")
+        "~/Strata/run-strata.sh --model iq4_xs-v31 --host 192.168.1.200 --context {context} --port 8000")
     assert strata.variants["iq4"].label == "iq4 · UD-IQ4_XS-v31"
     assert strata.default_variant is None
     assert strata.stop == "~/Strata/stop.sh"
     assert strata.stop_before_run
     assert strata.variants["q8"].model == "Qwen3.8-Flash-Next Q8_0"
-    # KV cache size, in tokens: the id is what the scripts get as --context.
+    # KV cache size: the id is what the scripts get as --context (1M is the exception).
     context = strata.options["context"]
     assert context.kind == "radio" and context.default == "256k"
-    assert list(context.choices) == ["128k", "256k"]
-    assert [c.value for c in context.choices.values()] == ["128k", "256k"]
+    assert list(context.choices) == ["128k", "256k", "512k", "768k", "1m"]
+    assert [c.value for c in context.choices.values()] == ["128k", "256k", "512k", "768k", "1M"]
+    assert context.choices["1m"].label == "1M"
     assert strata.command("q4", strata.choose({})) == (
-        "~/Strata/run-unsloth.sh --model q4_k_xl --context 256k --port 8000")
+        "~/Strata/run-strata.sh --model q4_k_xl --host 192.168.1.200 --context 256k --port 8000")
     assert strata.command("q8", strata.choose({"context": "128k"})) == (
-        "~/Strata/run-unsloth.sh --model q8_k_xl --context 128k --port 8000")
-    assert strata.description == "Models: Qwen3.8-Flash-Next (various quants)"
+        "~/Strata/run-strata.sh --model q8_k_xl --host 192.168.1.200 --context 128k --port 8000")
+    assert strata.command("qwen4_q6", strata.choose({"context": "1m"}, "qwen4_q6")) == (
+        "~/Strata/run-strata.sh --model qwen4-q6 --host 192.168.1.200 --context 1M --port 8000")
+    assert strata.description == (
+        "Models: Qwen3.8-Flash-Next (various quants), Qwen4-35B-A3B (q4/q6/q8)")
     assert strata.ready.url == "http://192.168.1.200:8000/v1/models" and strata.ready.process is None
     llama = linux.section("llama-server")
     assert list(llama.variants) == [
-        "qwen4_q8", "qwen4_q6", "qwen-q8", "qwen-q4", "gemma-q8", "gemma-q4"]
+        "qwen-q8", "qwen-q4", "qwen4_q8", "qwen4_q6", "gemma-q8", "gemma-q4"]
+    # Grouped by family in the Run dialog, in this order.
+    assert [v.family for v in llama.variants.values()] == [
+        "Qwen3.8-27B", "Qwen3.8-27B", "Qwen4-35B-A3B", "Qwen4-35B-A3B",
+        "Gemma-4-31B", "Gemma-4-31B"]
     assert llama.default_variant == "qwen-q8"
     # One script for every model: run-model.sh -model-family <family> [-quant-model].
     tail = " -port 8000 -host 192.168.1.200 -ctx {context}{kv8}{mtp}"
     assert {v: c.command for v, c in llama.variants.items()} == {
-        "qwen4_q8": "cd ~/Llama && ./run-model.sh -model-family qwen4" + tail,
-        "qwen4_q6": "cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model" + tail,
+        # Qwen4 adds -batch 512 (run-model.sh's own default would be smaller).
+        "qwen4_q8": "cd ~/Llama && ./run-model.sh -model-family qwen4 -port 8000 -host 192.168.1.200 -batch 512 -ctx {context}{kv8}{mtp}",
+        "qwen4_q6": "cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port 8000 -host 192.168.1.200 -batch 512 -ctx {context}{kv8}{mtp}",
         "qwen-q8": "cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor" + tail,
         "qwen-q4": "cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor" + tail,
         "gemma-q8": "cd ~/Llama && ./run-model.sh -model-family gemma -split tensor" + tail,

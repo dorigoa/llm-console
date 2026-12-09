@@ -32,6 +32,11 @@ OFF = "off"
 # (its own scraping, and the generated ss and curl checks) can never disagree.
 PORT = "{port}"
 
+# {host} in a variant command or in a ready or metrics URL: replaced at load with
+# the address of the host of the tab (hosts.<id>.address), same idea as {port}:
+# the address is written once, in the host, and never hardcoded in a command.
+HOST = "{host}"
+
 # A flag setting a port on its own (-port 8000, --port=8000, --http-port 8000):
 # group 2 is what follows it, which must be {port} in a section that has one.
 PORT_FLAG = re.compile(r"(?<![\w-])--?(?:[A-Za-z]+[-_])?port(=| +)(\S+)")
@@ -101,6 +106,10 @@ class Variant(_Model):
     # The model this variant serves, for the status line ("Strata is launching
     # <model>…", "<model> is ready to serve requests"); None = the label.
     model: str | None = None
+    # Model family the variant belongs to: the Run dialog groups the variants by
+    # family, under a titled band, in the order of first appearance; None = the
+    # variant has no family, and a section where none has one renders as before.
+    family: str | None = None
     # Option id -> choice id ("off" for an unchecked checkbox): the defaults of
     # this variant where they differ from the option's own default, e.g. a model
     # that wants a larger context and no MTP.
@@ -333,8 +342,10 @@ class Section(_Model):
     @model_validator(mode="after")
     def _placeholders_match_options(self) -> Section:
         # A choice that changes nothing, or a {typo} sent to the shell, is a config error.
+        # {host} is no option: the Config validator replaces it with the address of
+        # the host of the tab (it cannot know it here: the section does not).
         for variant_id, variant in self.variants.items():
-            used = set(PLACEHOLDER.findall(variant.command))
+            used = set(PLACEHOLDER.findall(variant.command)) - {"host"}
             if unknown := used - set(self.options):
                 raise ValueError(f"section {self.id!r}, variant {variant_id!r}: "
                                  f"no option {', '.join(sorted(unknown))}")
@@ -460,6 +471,30 @@ class Config(_Model):
                     if not other.running:
                         raise ValueError(f"section {section.id!r}: exclusive_with {other_id!r} "
                                          f"needs a running command in {other_id!r}")
+        return self
+
+    @model_validator(mode="after")
+    def _substitute_host(self) -> Config:
+        """{host} in the commands and the URLs: the address of the host of the tab.
+
+        Same idea as {port} in the section, one level up (the address belongs to
+        the host, not to the section, and the section cannot reach it while it is
+        being validated). The URLs are validated again as http(s) URLs after the
+        substitution, as in Section._substitute_port.
+        """
+        for tab in self.tabs:
+            address = self.hosts[tab.host].address
+            for section in tab.sections:
+                for name in ("stop", "running"):
+                    text = getattr(section, name)
+                    if text and HOST in text:
+                        setattr(section, name, text.replace(HOST, address))
+                for variant in section.variants.values():
+                    variant.command = variant.command.replace(HOST, address)
+                if section.ready and HOST in section.ready.url:
+                    section.ready.url = _http_url(section.ready.url.replace(HOST, address))
+                if section.metrics and HOST in section.metrics.url:
+                    section.metrics.url = _http_url(section.metrics.url.replace(HOST, address)).rstrip("/")
         return self
 
     @model_validator(mode="after")

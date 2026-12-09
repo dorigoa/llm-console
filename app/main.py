@@ -83,7 +83,8 @@ def _config_view(config: Config, dry_run: bool) -> dict:
                     "description": s.description,
                     "variants_legend": s.variants_legend,
                     "variants": [{"id": k, "label": v.label or k, "model": v.model or v.label or k,
-                                  **({"defaults": v.defaults} if v.defaults else {})}
+                                  **({"defaults": v.defaults} if v.defaults else {}),
+                                  **({"family": v.family} if v.family else {})}
                                  for k, v in s.variants.items()],
                     "default_variant": s.default_variant,
                     "options": [
