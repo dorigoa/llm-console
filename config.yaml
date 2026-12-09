@@ -116,7 +116,7 @@ tabs:
           timeout: 600      # seconds: loading a model takes ~10-25 s when cached
       - id: strata
         label: Strata
-        description: "Models: Qwen3.8-Flash-Next (various quants)"
+        description: "Models: Qwen3.8-Flash-Next (various quants), Qwen4-35B-A3B (q4/q6/q8)"
         port: 8000          # the --port of run-unsloth.sh, and the port the app scrapes
         # The same port llama-server uses: the two exclude each other. The scripts also
         # take --host: both listen on 192.168.1.200 (not in the config, like --gpu and
@@ -146,6 +146,18 @@ tabs:
             label: "q8 · Q8_0"
             model: Qwen3.8-Flash-Next Q8_0
             command: ~/Strata/run-unsloth.sh --model q8_k_xl --context {context} --port {port}
+          qwen4_q4:           # run-strata.sh, not run-unsloth.sh
+            label: "Qwen4-35B-A3B · q4"
+            model: Qwen4-35B-A3B q4
+            command: ~/Strata/run-strata.sh --model qwen4-q4 --context {context}
+          qwen4_q6:
+            label: "Qwen4-35B-A3B · q6"
+            model: Qwen4-35B-A3B q6
+            command: ~/Strata/run-strata.sh --model qwen4-q6 --context {context}
+          qwen4_q8:
+            label: "Qwen4-35B-A3B · q8"
+            model: Qwen4-35B-A3B q8
+            command: ~/Strata/run-strata.sh --model qwen4-q8 --context {context}
           # hy4:              # another model, another script: no --model, its own --context
           #   label: "Tencent / Hy-4"
           #   model: Tencent Hy-4
@@ -153,11 +165,14 @@ tabs:
         options:            # the {context} in the commands above
           context:          # the scripts want the id itself (128k/256k), not the token count
             legend: KV cache
-            description: "Size of the KV cache in tokens: --context of both scripts; larger uses more memory for long prompts."
+            description: "Size of the KV cache in tokens: --context of the scripts; larger uses more memory for long prompts."
             default: 256k   # what run-hy4.sh used before: keep it as the default
             choices:
               128k: 128k
               256k: 256k
+              512k: 512k
+              768k: 768k
+              1m: { value: 1M, label: "1M" }
         # strata launch --no-tui returns once the model answers: this only confirms
         # that the API does.
         ready:
