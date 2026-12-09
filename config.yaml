@@ -123,7 +123,7 @@ tabs:
           timeout: 600      # seconds: loading a model takes ~10-25 s when cached
       - id: strata
         label: Strata
-        description: "Models: Qwen3.8-Flash-Next (various quants), Qwen4-35B-A3B (q4/q6/q8)"
+        description: "Models: Qwen3.8-Flash-Next · Qwen4-35B-A3B"
         port: 8000          # the --port of run-strata.sh, and the port the app scrapes
         # The same port llama-server uses: the two exclude each other. run-strata.sh
         # takes --host: {host} is the address of the host of the tab, replaced at load;
@@ -155,7 +155,7 @@ tabs:
             command: ~/Strata/run-strata.sh --model q6_k_xl --host {host} --context {context} --port {port}
           q8:               # the model on the PC is Q8_0 (models/Q8_0)
             family: Qwen3.8-Flash-Next
-            label: "Q8_0"
+            label: "UD-Q8_K_XL"
             model: Qwen3.8-Flash-Next Q8_0
             command: ~/Strata/run-strata.sh --model q8_k_xl --host {host} --context {context} --port {port}
           qwen4_q4:
@@ -165,7 +165,7 @@ tabs:
             command: ~/Strata/run-strata.sh --model qwen4-q4 --host {host} --context {context} --port {port}
           qwen4_q6:
             family: Qwen4-35B-A3B
-            label: UD-Q6_K_XL"
+            label: "UD-Q6_K_XL"
             model: Qwen4-35B-A3B q6
             command: ~/Strata/run-strata.sh --model qwen4-q6 --host {host} --context {context} --port {port}
           qwen4_q8:
