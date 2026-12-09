@@ -38,7 +38,7 @@ tabs:
     sections:
       - id: llama-server
         label: llama-server
-        description: "Models: Qwen3.8-27B, Gemma-4-31B-it, Qwen4-35B-A3B"
+        description: "Models: Qwen3.8-27B · Gemma-4-31B-it · Qwen4-35B-A3B"
         variants_legend: Model
         port: 8000          # the -port of the scripts and the port the app scrapes
         # run-model.sh -model-family <qwen4|qwen3|gemma> [-quant-model] starts llama-server
@@ -53,17 +53,17 @@ tabs:
           # in the Run dialog: Qwen3.8-27B, Qwen4-35B-A3B, Gemma-4-31B
           qwen-q8:          # MTP embedded in the gguf
             family: Qwen3.8-27B
-            label: "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)"
+            label: "8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
             command: cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           qwen-q4:          # -quant-model → UD-Q4_K_XL + drafter mtp-Qwen3.8-27B-Q4_0
             family: Qwen3.8-27B
-            label: "Qwen3.8-27B · 4 bit (UD-Q4_K_XL)"
+            label: "4 bit (UD-Q4_K_XL)"
             model: Qwen3.8-27B UD-Q4_K_XL
             command: cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           qwen4_q8:         # MTP embedded in the gguf; split layer (the script's default)
             family: Qwen4-35B-A3B
-            label: "Qwen4-35B-A3B · 8 bit (UD-Q8_K_XL)"
+            label: "8 bit (UD-Q8_K_XL)"
             model: Qwen4-35B-A3B UD-Q8_K_XL
             # Qwen4 only: 768k of context, and no MTP (it slows generation on the PC:
             # 33 → 44 tok/s without). mtp "on" = the "off" box checked (-no-mtp).
@@ -71,18 +71,18 @@ tabs:
             command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
           qwen4_q6:         # -quant-model → UD-Q6_K_XL
             family: Qwen4-35B-A3B
-            label: "Qwen4-35B-A3B · 6 bit (UD-Q6_K_XL)"
+            label: "6 bit (UD-Q6_K_XL)"
             model: Qwen4-35B-A3B UD-Q6_K_XL
             defaults: { context: 1024k, mtp: "off" }
             command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
           gemma-q8:         # + MTP drafter mtp-gemma-4-31B-it-Q8_0
             family: Gemma-4-31B
-            label: "Gemma-4-31B-it · 8 bit (UD-Q8_K_XL)"
+            label: "8 bit (UD-Q8_K_XL)"
             model: Gemma-4-31B-it UD-Q8_K_XL
             command: cd ~/Llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           gemma-q4:         # -quant-model → QAT UD-Q4_K_XL + drafter mtp-gemma-4-31B-it-Q4_0
             family: Gemma-4-31B
-            label: "Gemma-4-31B-it · 4 bit (QAT UD-Q4_K_XL)"
+            label: "4 bit (QAT UD-Q4_K_XL)"
             model: Gemma-4-31B-it QAT UD-Q4_K_XL
             command: cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
         options:            # the {…} in the commands above
@@ -135,42 +135,42 @@ tabs:
         variants:           # in the order of the radio buttons
           iq4:
             family: Qwen3.8-Flash-Next
-            label: "iq4 · UD-IQ4_XS-v31"
+            label: "UD-IQ4_XS-v31"
             model: Qwen3.8-Flash-Next UD-IQ4_XS
             command: ~/Strata/run-strata.sh --model iq4_xs-v31 --host {host} --context {context} --port {port}
           q4:
             family: Qwen3.8-Flash-Next
-            label: "q4 · UD-Q4_K_XL"
+            label: "UD-Q4_K_XL"
             model: Qwen3.8-Flash-Next UD-Q4_K_XL
             command: ~/Strata/run-strata.sh --model q4_k_xl --host {host} --context {context} --port {port}
           q5:
             family: Qwen3.8-Flash-Next
-            label: "q5 · UD-Q5_K_XL"
+            label: "UD-Q5_K_XL"
             model: Qwen3.8-Flash-Next UD-Q5_K_XL
             command: ~/Strata/run-strata.sh --model q5_k_xl --host {host} --context {context} --port {port}
           q6:
             family: Qwen3.8-Flash-Next
-            label: "q6 · UD-Q6_K_XL"
+            label: "UD-Q6_K_XL"
             model: Qwen3.8-Flash-Next UD-Q6_K_XL
             command: ~/Strata/run-strata.sh --model q6_k_xl --host {host} --context {context} --port {port}
           q8:               # the model on the PC is Q8_0 (models/Q8_0)
             family: Qwen3.8-Flash-Next
-            label: "q8 · Q8_0"
+            label: "Q8_0"
             model: Qwen3.8-Flash-Next Q8_0
             command: ~/Strata/run-strata.sh --model q8_k_xl --host {host} --context {context} --port {port}
           qwen4_q4:
             family: Qwen4-35B-A3B
-            label: "Qwen4-35B-A3B · q4"
+            label: "UD-Q4_K_XL"
             model: Qwen4-35B-A3B q4
             command: ~/Strata/run-strata.sh --model qwen4-q4 --host {host} --context {context} --port {port}
           qwen4_q6:
             family: Qwen4-35B-A3B
-            label: "Qwen4-35B-A3B · q6"
+            label: UD-Q6_K_XL"
             model: Qwen4-35B-A3B q6
             command: ~/Strata/run-strata.sh --model qwen4-q6 --host {host} --context {context} --port {port}
           qwen4_q8:
             family: Qwen4-35B-A3B
-            label: "Qwen4-35B-A3B · q8"
+            label: "UD-Q8_K_XL"
             model: Qwen4-35B-A3B q8
             command: ~/Strata/run-strata.sh --model qwen4-q8 --host {host} --context {context} --port {port}
           # hy4:              # another model, another script: no --model, its own --context
