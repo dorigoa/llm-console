@@ -61,18 +61,18 @@ async def test_config_view(client):
     # Only a variant with defaults of its own sends them (the Qwen4 ones).
     assert llama["variants"][2]["defaults"] == {"context": "768k", "mtp": "off"}
     assert "defaults" not in llama["variants"][0]
-    assert llama["variants"][0] == {"id": "qwen-q8", "label": "Qwen3.8-27B · 8 bit (UD-Q8_K_XL)",
+    assert llama["variants"][0] == {"id": "qwen-q8", "label": "8 bit (UD-Q8_K_XL)",
                                     "model": "Qwen3.8-27B UD-Q8_K_XL", "family": "Qwen3.8-27B"}
     assert llama["default_variant"] == "qwen-q8"
-    assert llama["description"] == "Models: Qwen3.8-27B, Gemma-4-31B-it, Qwen4-35B-A3B"
+    assert llama["description"] == "Models: Qwen3.8-27B · Gemma-4-31B-it · Qwen4-35B-A3B"
     assert llama["variants_legend"] == "Model"
     assert llama["can_run"] and llama["can_stop"]
     assert [v["id"] for v in strata["variants"]] == [
         "iq4", "q4", "q5", "q6", "q8", "qwen4_q4", "qwen4_q6", "qwen4_q8"]
-    assert strata["variants"][1] == {"id": "q4", "label": "q4 · UD-Q4_K_XL",
+    assert strata["variants"][1] == {"id": "q4", "label": "UD-Q4_K_XL",
                                      "model": "Qwen3.8-Flash-Next UD-Q4_K_XL",
                                      "family": "Qwen3.8-Flash-Next"}
-    assert strata["variants"][-1] == {"id": "qwen4_q8", "label": "Qwen4-35B-A3B · q8",
+    assert strata["variants"][-1] == {"id": "qwen4_q8", "label": "UD-Q8_K_XL",
                                       "model": "Qwen4-35B-A3B q8",
                                       "family": "Qwen4-35B-A3B"}
     # The families, in the order of first appearance: the dialog groups by them.
@@ -80,8 +80,7 @@ async def test_config_view(client):
         "Qwen3.8-Flash-Next"] * 5 + ["Qwen4-35B-A3B"] * 3
     # No variant of the mac sections names a family: they render as before.
     assert all("family" not in v for s in mac["sections"] for v in s["variants"])
-    assert strata["description"] == (
-        "Models: Qwen3.8-Flash-Next (various quants), Qwen4-35B-A3B (q4/q6/q8)")
+    assert strata["description"] == "Models: Qwen3.8-Flash-Next · Qwen4-35B-A3B"
     assert strata["variants_legend"] == "Quantization"
     assert strata["default_variant"] is None
     assert strata["can_run"] and strata["can_stop"]
