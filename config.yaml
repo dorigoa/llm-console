@@ -270,8 +270,7 @@ tabs:
           qwen4-q4:          # + MTP drafter Qwen3.8-27B-MTP-4bit (speculative decoding)
             label: "Qwen4-35B · 4 bit"
             model: Qwen4-35B-A3B 4 bit (UD-GGUF)
-            command: >-
-              ~/Llama/run-qwen4-llama-mac.sh
+            command: ~/Llama/run-qwen4-llama-mac.sh
         stop: ~/Llama/stop.sh
         running: pgrep -f '[/]llama[.]server( |$)' >/dev/null
         exclusive_with: [turbofieldfare]
