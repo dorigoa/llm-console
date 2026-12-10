@@ -25,7 +25,7 @@ def test_repo_config_loads():
     # --context (the choice id) and --port (the section's port, replaced at load).
     assert strata.variants["iq4"].command == (
         "~/Strata/run-strata.sh --model iq4_xs-v31 --host 192.168.1.200 --context {context} --port 8000")
-    assert strata.variants["iq4"].label == "iq4 · UD-IQ4_XS-v31"
+    assert strata.variants["iq4"].label == "UD-IQ4_XS-v31"
     assert strata.default_variant is None
     assert strata.stop == "~/Strata/stop.sh"
     assert strata.stop_before_run
@@ -42,8 +42,7 @@ def test_repo_config_loads():
         "~/Strata/run-strata.sh --model q8_k_xl --host 192.168.1.200 --context 128k --port 8000")
     assert strata.command("qwen4_q6", strata.choose({"context": "1m"}, "qwen4_q6")) == (
         "~/Strata/run-strata.sh --model qwen4-q6 --host 192.168.1.200 --context 1M --port 8000")
-    assert strata.description == (
-        "Models: Qwen3.8-Flash-Next (various quants), Qwen4-35B-A3B (q4/q6/q8)")
+    assert strata.description == "Models: Qwen3.8-Flash-Next · Qwen4-35B-A3B"
     assert strata.ready.url == "http://192.168.1.200:8000/v1/models" and strata.ready.process is None
     llama = linux.section("llama-server")
     assert list(llama.variants) == [

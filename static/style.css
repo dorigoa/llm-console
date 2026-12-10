@@ -470,6 +470,18 @@ legend {
 .variant-family:nth-of-type(odd) .family-title { background: #1f6fbf; }   /* blue */
 .variant-family:nth-of-type(even) .family-title { background: #7048b6; }  /* purple */
 
+/* The variant radios (the quantizations): two per row, smaller text so they sit
+   comfortably in the narrower buttons. Only the variants: the options below
+   (context, checkboxes) keep their own layout. */
+#run-radios,
+#run-radios .radios { grid-template-columns: repeat(2, 1fr); }
+#run-radios .radio { padding: 6px 9px; gap: 7px; font-size: 0.78rem; }
+@media (max-width: 480px) {
+  /* No room for two: back to one per row. */
+  #run-radios,
+  #run-radios .radios { grid-template-columns: 1fr; }
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
