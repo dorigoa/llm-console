@@ -272,7 +272,7 @@ tabs:
             model: Qwen4-35B-A3B 4 bit (UD-GGUF)
             command: ~/Llama/run-qwen4-llama-mac.sh
         stop: ~/Llama/stop.sh
-        running: pgrep -f '[/]llama[.]server( |$)' >/dev/null
+        running: pgrep -f '[/]llama-server( |$)' >/dev/null
         exclusive_with: [turbofieldfare]
         # Live line: /metrics in JSON. Busy or idle (no phase while a request runs),
         # and the last request; no MTP acceptance (only in each answer's timings).
