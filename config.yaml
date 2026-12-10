@@ -249,7 +249,7 @@ tabs:
         stop: ~/TurboFF/stop.sh
         # [/]: the pattern does not match the text of this very command.
         running: pgrep -f '[/]TurboFieldfareServer( |$)' >/dev/null
-        exclusive_with: [mlx-vlm]
+        exclusive_with: [llama-server]
         # Live line: /metrics, with the running_* gauges of the fork (dorigoa/turbo-fieldfare-fork).
         metrics: { kind: turbofieldfare, url: "http://192.168.1.101:{port}" }
         ready:
