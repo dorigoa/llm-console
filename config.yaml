@@ -37,7 +37,7 @@ tabs:
     host: pc
     sections:
       - id: llama-server
-        label: llama-server
+        label: Llama.cpp
         description: "Models: Qwen3.8-27B · Gemma-4-31B-it · Qwen4-35B-A3B"
         variants_legend: Model
         port: 8000          # the -port of the scripts and the port the app scrapes
