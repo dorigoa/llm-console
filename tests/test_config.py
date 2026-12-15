@@ -130,6 +130,32 @@ def test_repo_config_mac_tab():
         assert section.running.startswith("pgrep -f '[/]")
 
 
+def test_repo_config_splash_section():
+    config = load_config(REPO_CONFIG)
+    mac = config.tab("mac")
+    splash = mac.section("splash")
+    assert splash.label == "Splash" and splash.description == "Models: Qwen4-35B-A3B"
+    assert list(splash.variants) == ["qwen4-q4"] and splash.default_variant == "qwen4-q4"
+    assert splash.variants["qwen4-q4"].model == "Qwen4-35B-A3B UD-Q4_K_XL"
+    assert not splash.options and splash.ready is None
+    # splash serve runs in the foreground (unlike the other Mac scripts): the Run
+    # command nohups run-qwen4.sh into a log, then waits for /v1/models itself,
+    # failing with the tail of the log as soon as the script exits.
+    command = splash.command("qwen4-q4", {})
+    assert command.startswith(
+        "nohup ~/ai-start-scripts/splash/run-qwen4.sh --port 8000 --host 192.168.1.101 "
+        ">~/ai-start-scripts/splash/run.log 2>&1 & pid=$!;")
+    assert "curl -fs -o /dev/null --max-time 5 http://192.168.1.101:8000/v1/models" in command
+    assert command.endswith('tail -n 20 ~/ai-start-scripts/splash/run.log >&2; exit 1')
+    assert splash.stop == "~/ai-start-scripts/splash/stop.sh" and splash.stop_before_run
+    assert splash.running == "pgrep -f '[C]ellar/splash/' >/dev/null"
+    assert splash.metrics.kind == "splash" and splash.metrics.url == "http://192.168.1.101:8000"
+    # The three Mac engines share port 8000 and exclude each other.
+    assert splash.exclusive_with == ["turbofieldfare", "llama-server"]
+    for other in (mac.section("turbofieldfare"), mac.section("llama-server")):
+        assert "splash" in other.exclusive_with
+
+
 def test_repo_config_metrics():
     config = load_config(REPO_CONFIG)
     found = {(t.id, s.id): (s.metrics.kind, s.metrics.url) for t in config.tabs for s in t.sections}

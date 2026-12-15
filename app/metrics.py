@@ -21,6 +21,14 @@ What each kind gives (see PLAN.md §15 and §16):
 - mlx-vlm: /metrics in JSON: the model loading, requests in flight (busy, with no
   phase or tokens so far: it records a request when it ends), and the last
   request with its speeds and tokens. No MTP acceptance.
+- splash: /metrics in the Prometheus text format (splash_* gauges and counters):
+  splash_ready for the loaded model, splash_scheduler_prefilling/decoding for the
+  phase of the running request, the splash_* counters for its tokens and for the
+  engine's own wall milliseconds. Its *_tokens_per_second gauges are averages
+  since the engine started, so the speeds shown are differences between polls
+  (the average since the poll that first saw the phase); the last request is
+  what the counters moved by since the previous completion, with the MTP
+  acceptance of its drafts.
 
 Speeds measured by the app are differences between two polls of the same request
 in the same phase; in between, the line shows the phase without a speed.
@@ -375,11 +383,97 @@ def _mlx_vlm_last(latest: Any, server: dict) -> LastRequest | None:
         max_context=_int(server.get("effective_context_limit"))).known()
 
 
+class SplashReader(Reader):
+    """/metrics in the Prometheus text format: splash_ready says the model is
+    loaded, splash_scheduler_prefilling / splash_scheduler_decoding what the
+    running request is doing. The engine's own *_tokens_per_second gauges are
+    averages since the engine started, so a live speed is the difference of the
+    tokens counter between two polls, as the average since the poll that first
+    saw the phase (a phase can end within one poll).
+
+    The last request: splash_requests_completed_total moves when a request ends,
+    so the differences of the token and wall-millisecond counters since the
+    previous completion are that request's own (its prefill and generation
+    seconds are the engine's timings), and its MTP acceptance the drafts it had
+    accepted of the ones it had drafted."""
+
+    COUNTERS = ("prefill_input_tokens_total", "prefill_wall_milliseconds_total",
+                "decode_output_tokens_total", "decode_wall_milliseconds_total",
+                "drafted_tokens_total", "accepted_draft_tokens_total",
+                "requests_completed_total")
+    PREFILL = "splash_prefill_input_tokens_total"
+    DECODE = "splash_decode_output_tokens_total"
+
+    def reset(self) -> None:
+        super().reset()
+        # The counters of the previous poll, and the request running now: what the
+        # counters moved by since its last completion (its tokens so far too).
+        self.counters: dict[str, float] | None = None
+        self.acc: dict[str, float] = {}
+        self.completed: int | None = None
+        # The phase of the running request, and the counters and time of the poll
+        # that first saw it: the average of a speed is measured from there.
+        self.phase: str | None = None
+        self.base: dict[str, float] | None = None
+        self.base_at = 0.0
+        self.finished = LastRequest()
+
+    async def read(self, client: httpx.AsyncClient, now: float) -> Live:
+        r = await client.get(f"{self.url}/metrics")
+        if r.status_code != 200 or not _has_line(r.text, "splash_"):
+            return self.off(f"no splash metrics (HTTP {r.status_code})")
+        m = parse_prometheus(r.text)
+        cur = {f"splash_{k}": m.get(f"splash_{k}", 0.0) for k in self.COUNTERS}
+        prev = self.counters
+        self.counters = cur
+        completed = int(cur["splash_requests_completed_total"])
+        if prev is None or cur[self.DECODE] < prev[self.DECODE]:
+            self.acc, self.finished = {}, LastRequest()    # first sight, or a restart
+            self.phase, self.base = None, None
+        elif self.completed is not None and completed > self.completed:
+            # What ended since the previous poll: what the running request had
+            # accumulated while it ran, plus this poll's difference.
+            d = {k: self.acc.get(k, 0.0) + cur[k] - prev[k] for k in cur}
+            last = LastRequest(
+                prefill_tok_s=_ratio(d["splash_prefill_input_tokens_total"],
+                                     d["splash_prefill_wall_milliseconds_total"] / 1000.0),
+                gen_tok_s=_ratio(d[self.DECODE], d["splash_decode_wall_milliseconds_total"] / 1000.0),
+                acceptance=_ratio(d["splash_accepted_draft_tokens_total"],
+                                  d["splash_drafted_tokens_total"])).known()
+            if last:
+                self.finished = last
+            self.acc = {}
+        else:
+            for k in cur:
+                self.acc[k] = self.acc.get(k, 0.0) + cur[k] - prev[k]
+        self.completed = completed
+
+        last = self.finished.known()
+        if m.get("splash_ready", 0.0) != 1:
+            return Live("loading", last=last)
+        phase = ("prefill" if m.get("splash_scheduler_prefilling", 0.0) == 1
+                 else "decoding" if m.get("splash_scheduler_decoding", 0.0) == 1 else None)
+        if phase != self.phase:
+            self.phase, self.base, self.base_at = phase, cur, now
+        if phase == "prefill":
+            return Live("prefill", prefill_tok_s=_rate(cur[self.PREFILL], self.base[self.PREFILL],
+                                                       now - self.base_at),
+                        prompt_done=self.acc.get(self.PREFILL) or None, last=last)
+        if phase == "decoding":
+            return Live("generating", gen_tok_s=_rate(cur[self.DECODE], self.base[self.DECODE],
+                                                      now - self.base_at),
+                        generated=self.acc.get(self.DECODE) or None, last=last)
+        if m.get("splash_scheduler_queued", 0.0) > 0:
+            return Live("busy", last=last)
+        return Live("idle", last=last)
+
+
 READERS: dict[str, type[Reader]] = {
     "llama-server": LlamaServerReader,
     "strata": StrataReader,
     "turbofieldfare": TurboFieldfareReader,
     "mlx-vlm": MlxVlmReader,
+    "splash": SplashReader,
 }
 
 

@@ -187,11 +187,12 @@ class Metrics(_Model):
 
     `kind` says what the engine at `url` answers and how to read it (see
     app/metrics.py): llama-server (/slots and /metrics), strata (/metrics in
-    JSON), turbofieldfare (/metrics), mlx-vlm (/metrics in JSON). Engines that
-    share a port tell each other apart by those answers.
+    JSON), turbofieldfare (/metrics), mlx-vlm (/metrics in JSON), splash
+    (/metrics in the Prometheus text format, splash_* gauges and counters).
+    Engines that share a port tell each other apart by those answers.
     """
 
-    kind: Literal["llama-server", "strata", "turbofieldfare", "mlx-vlm"]
+    kind: Literal["llama-server", "strata", "turbofieldfare", "mlx-vlm", "splash"]
     # The engine's root, e.g. http://192.168.1.200:8000 (no path).
     url: str
 

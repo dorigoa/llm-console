@@ -208,12 +208,15 @@ tabs:
   - id: mac
     label: Mac
     host: mac
-    # MacStudio1 (M4 Max, 36 GB). Both engines serve on 192.168.1.101 with the
+    # MacStudio1 (M4 Max, 36 GB). The engines serve on 192.168.1.101 with the
     # port each section names (8000 here; raspy
     # forwards 127.0.0.1:9080 there, tailnet :9443) and only one fits in memory:
-    # they exclude each other. Their scripts start the server in the background
-    # and return once it answers, or fail as soon as it exits; they check that
-    # the port is free first (lsof: macOS has no ss, so no ready.process here).
+    # they exclude each other. The TurboFieldfare and Llama.cpp scripts start the
+    # server in the background and return once it answers, or fail as soon as it
+    # exits; they check that the port is free first (lsof: macOS has no ss, so no
+    # ready.process here). run-qwen4.sh of Splash serves in the foreground
+    # instead, so its Run command nohups it into a log and waits for the API
+    # itself (failing with the tail of the log as soon as the script exits).
     sections:
       - id: turbofieldfare
         label: TurboFieldfare
@@ -249,7 +252,7 @@ tabs:
         stop: ~/TurboFF/stop.sh
         # [/]: the pattern does not match the text of this very command.
         running: pgrep -f '[/]TurboFieldfareServer( |$)' >/dev/null
-        exclusive_with: [llama-server]
+        exclusive_with: [llama-server, splash]
         # Live line: /metrics, with the running_* gauges of the fork (dorigoa/turbo-fieldfare-fork).
         metrics: { kind: turbofieldfare, url: "http://192.168.1.101:{port}" }
         ready:
@@ -273,10 +276,42 @@ tabs:
             command: ~/Llama/run-qwen4-llama-mac.sh
         stop: ~/Llama/stop.sh
         running: pgrep -f '[/]llama-server( |$)' >/dev/null
-        exclusive_with: [turbofieldfare]
+        exclusive_with: [turbofieldfare, splash]
         # Live line: /metrics in JSON. Busy or idle (no phase while a request runs),
         # and the last request; no MTP acceptance (only in each answer's timings).
         metrics: { kind: mlx-vlm, url: "http://192.168.1.101:{port}" }
         ready:
           url: "http://192.168.1.101:{port}/v1/models"
           timeout: 60
+      - id: splash
+        label: Splash
+        description: "Models: Qwen4-35B-A3B"
+        variants_legend: Model
+        port: 8000          # the --port of run-qwen4.sh and the port the app scrapes
+        stop_before_run: true
+        run_timeout: 360    # the script also runs brew update, then loads the model
+        stop_timeout: 60
+        default_variant: qwen4-q4
+        variants:           # splash serve Qwen4-35B-A3B UD-Q4_K_XL (the script's model)
+          qwen4-q4:
+            label: "Qwen4-35B-A3B · 4 bit (UD-Q4_K_XL)"
+            model: Qwen4-35B-A3B UD-Q4_K_XL
+            # splash serve runs in the foreground (unlike the other Mac scripts):
+            # nohup it into run.log, then wait for /v1/models, failing as soon as
+            # the script exits with the tail of its log (the Output window shows it).
+            command: >-
+              nohup ~/ai-start-scripts/splash/run-qwen4.sh --port {port} --host {host}
+              >~/ai-start-scripts/splash/run.log 2>&1 & pid=$!;
+              while kill -0 "$pid" 2>/dev/null; do
+              if curl -fs -o /dev/null --max-time 5 http://{host}:{port}/v1/models; then
+              echo "Ready: splash is serving on {host}:{port}"; exit 0; fi; sleep 2; done;
+              echo "run-qwen4.sh exited before the API answered:" >&2;
+              tail -n 20 ~/ai-start-scripts/splash/run.log >&2; exit 1
+        stop: ~/ai-start-scripts/splash/stop.sh
+        # Both the engine and its server wrapper run from the brew Cellar.
+        # [/]: the pattern does not match the text of this very command.
+        running: pgrep -f '[C]ellar/splash/' >/dev/null
+        exclusive_with: [turbofieldfare, llama-server]
+        # Live line: /metrics in the Prometheus text format (splash_* gauges and
+        # counters): phase, speeds and the last request, MTP acceptance included.
+        metrics: { kind: splash, url: "http://{host}:{port}" }

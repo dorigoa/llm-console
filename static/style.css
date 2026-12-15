@@ -129,7 +129,10 @@ summary:focus-visible {
 
 .panel {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  /* 350px, not less: a card has to hold its three buttons (Run/Stop/Output,
+     3×96px + gaps + padding), or they overflow the card. min() keeps the
+     layout intact on very narrow screens. */
+  grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -179,6 +182,7 @@ summary:focus-visible {
 
 .card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 

@@ -7,14 +7,15 @@ import pytest
 
 from app.config import load_config
 from app.main import create_app
-from app.metrics import (LastRequest, Live, LlamaServerReader, MetricsPoller, MlxVlmReader, StrataReader,
-                         TurboFieldfareReader, parse_prometheus)
+from app.metrics import (LastRequest, Live, LlamaServerReader, MetricsPoller, MlxVlmReader, SplashReader,
+                         StrataReader, TurboFieldfareReader, parse_prometheus)
 from conftest import REPO_CONFIG
 
 pytestmark = pytest.mark.anyio
 
 PC = "http://192.168.1.200:8000"
 MAC = "http://192.168.1.101:8080"
+SPLASH = "http://192.168.1.101:8000"
 
 
 class Engines:
@@ -391,6 +392,98 @@ async def test_mlx_vlm_and_turbofieldfare_share_the_port(engines):
         engines.set(f"{MAC}/metrics", mlx_vlm_metrics(latest=MLX_LATEST))  # mlx_vlm is on
         live = await TurboFieldfareReader(MAC).read(client, now=2.0)
         assert (live.state, live.note) == ("off", "no TurboFieldfare metrics (HTTP 200)")
+
+
+def splash_metrics(ready=1, phase=None, queued=0, prefill=(0, 0.0), decode=(0, 0.0),
+                   drafts=(0, 0), completed=0):
+    """The splash_* gauges and counters of /metrics (Prometheus text format).
+
+    phase: None | "prefill" | "decoding"; prefill and decode: (tokens, wall
+    seconds) since the engine started; drafts: (accepted, drafted)."""
+    lines = ["# HELP splash_info Splash runtime metrics.",
+             "# TYPE splash_info gauge",
+             'splash_info{runtime="native"} 1',
+             f"splash_ready {ready}",
+             f"splash_scheduler_queued {queued}",
+             f"splash_scheduler_prefilling {int(phase == 'prefill')}",
+             f"splash_scheduler_decoding {int(phase == 'decoding')}",
+             f"splash_prefill_input_tokens_total {prefill[0]}",
+             f"splash_prefill_wall_milliseconds_total {prefill[1] * 1000:g}",
+             f"splash_decode_output_tokens_total {decode[0]}",
+             f"splash_decode_wall_milliseconds_total {decode[1] * 1000:g}",
+             f"splash_drafted_tokens_total {drafts[1]}",
+             f"splash_accepted_draft_tokens_total {drafts[0]}",
+             f"splash_requests_completed_total {completed}"]
+    return "\n".join(lines) + "\n"
+
+
+async def test_splash_phases_and_speeds(engines):
+    reader = SplashReader(SPLASH)
+    engines.set(f"{SPLASH}/metrics", splash_metrics())
+    async with engines.client() as client:
+        live = await reader.read(client, now=100.0)
+        assert (live.state, live.last) == ("idle", None)
+        # Loading the model: /metrics answers, the engine is not ready yet.
+        engines.set(f"{SPLASH}/metrics", splash_metrics(ready=0))
+        assert (await reader.read(client, now=103.0)).state == "loading"
+        # Prefill: no speed on the poll that first saw the phase, then the
+        # average since it (the engine's *_tokens_per_second gauges are averages
+        # since the engine started, so the app measures its own differences).
+        engines.set(f"{SPLASH}/metrics", splash_metrics(phase="prefill", prefill=(1000, 1.0)))
+        live = await reader.read(client, now=106.0)
+        assert (live.state, live.prefill_tok_s, live.prompt_done) == ("prefill", None, 1000)
+        engines.set(f"{SPLASH}/metrics", splash_metrics(phase="prefill", prefill=(3400, 3.0)))
+        live = await reader.read(client, now=109.0)
+        assert live.prefill_tok_s == pytest.approx(800.0)          # 2400 tokens in 3 s
+        assert live.prompt_done == 3400
+        # Generating: no speed on the first poll of the phase, then tokens / s.
+        engines.set(f"{SPLASH}/metrics", splash_metrics(phase="decoding", prefill=(3400, 3.0),
+                                                        decode=(20, 0.0), drafts=(15, 20)))
+        live = await reader.read(client, now=110.0)
+        assert (live.state, live.gen_tok_s, live.generated) == ("generating", None, 20)
+        engines.set(f"{SPLASH}/metrics", splash_metrics(phase="decoding", prefill=(3400, 3.0),
+                                                        decode=(170, 5.0), drafts=(130, 170)))
+        live = await reader.read(client, now=113.0)
+        assert live.gen_tok_s == pytest.approx(50.0)               # 150 tokens in 3 s
+        # The request ended between two polls: what the counters moved by since
+        # the last completion is its own (the wall milliseconds are the engine's
+        # timings), and its acceptance the drafts it had accepted of its drafts.
+        engines.set(f"{SPLASH}/metrics", splash_metrics(prefill=(3400, 3.0), decode=(170, 5.0),
+                                                        drafts=(130, 170), completed=1))
+        live = await reader.read(client, now=116.0)
+        assert live.state == "idle"
+        assert live.last == LastRequest(prefill_tok_s=pytest.approx(3400 / 3.0),
+                                        gen_tok_s=pytest.approx(34.0),
+                                        acceptance=pytest.approx(130 / 170))
+        # It stays until another request finishes.
+        live = await reader.read(client, now=119.0)
+        assert live.last == LastRequest(prefill_tok_s=pytest.approx(3400 / 3.0),
+                                        gen_tok_s=pytest.approx(34.0),
+                                        acceptance=pytest.approx(130 / 170))
+
+
+async def test_splash_off_and_busy(engines):
+    reader = SplashReader(SPLASH)
+    engines.set(f"{SPLASH}/metrics", llama_metrics())              # llama-server holds the port
+    async with engines.client() as client:
+        live = await reader.read(client, now=1.0)
+        assert (live.state, live.note) == ("off", "no splash metrics (HTTP 200)")
+        engines.set(f"{SPLASH}/metrics", splash_metrics(queued=1))
+        assert (await reader.read(client, now=2.0)).state == "busy"
+
+
+async def test_splash_restart_forgets_the_last_request(engines):
+    reader = SplashReader(SPLASH)
+    engines.set(f"{SPLASH}/metrics", splash_metrics(phase="decoding", decode=(100, 2.0), completed=1))
+    async with engines.client() as client:
+        # First sight: the counters hold all the requests since the engine
+        # started, not the last one's.
+        assert (await reader.read(client, now=1.0)).last is None
+        # Restarted between two polls: the counters went back, and the request
+        # that was running is forgotten.
+        engines.set(f"{SPLASH}/metrics", splash_metrics(decode=(5, 0.1), completed=1))
+        live = await reader.read(client, now=4.0)
+        assert (live.state, live.last) == ("idle", None)
 
 
 async def test_poller_reads_every_section_of_the_config(engines):
