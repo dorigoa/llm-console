@@ -55,12 +55,12 @@ tabs:
             family: Qwen3.8-27B
             label: "8 bit (UD-Q8_K_XL)"
             model: Qwen3.8-27B UD-Q8_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family qwen3 -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           qwen-q4:          # -quant-model → UD-Q4_K_XL + drafter mtp-Qwen3.8-27B-Q4_0
             family: Qwen3.8-27B
             label: "4 bit (UD-Q4_K_XL)"
             model: Qwen3.8-27B UD-Q4_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family qwen3 -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           qwen4_q8:         # MTP embedded in the gguf; split layer (the script's default)
             family: Qwen4-35B-A3B
             label: "8 bit (UD-Q8_K_XL)"
@@ -68,23 +68,23 @@ tabs:
             # Qwen4 only: 768k of context, and no MTP (it slows generation on the PC:
             # 33 → 44 tok/s without). mtp "on" = the "off" box checked (-no-mtp).
             defaults: { context: 768k, mtp: "off" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family qwen4 -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
           qwen4_q6:         # -quant-model → UD-Q6_K_XL
             family: Qwen4-35B-A3B
             label: "6 bit (UD-Q6_K_XL)"
             model: Qwen4-35B-A3B UD-Q6_K_XL
             defaults: { context: 1024k, mtp: "off" }
-            command: cd ~/Llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family qwen4 -quant-model -port {port} -host {host} -batch 512 -ctx {context}{kv8}{mtp}
           gemma-q8:         # + MTP drafter mtp-gemma-4-31B-it-Q8_0
             family: Gemma-4-31B
             label: "8 bit (UD-Q8_K_XL)"
             model: Gemma-4-31B-it UD-Q8_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           gemma-q4:         # -quant-model → QAT UD-Q4_K_XL + drafter mtp-gemma-4-31B-it-Q4_0
             family: Gemma-4-31B
             label: "4 bit (QAT UD-Q4_K_XL)"
             model: Gemma-4-31B-it QAT UD-Q4_K_XL
-            command: cd ~/Llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
         options:            # the {…} in the commands above
           context:          # tokens: the radio buttons show the ids
             legend: Context
@@ -137,42 +137,42 @@ tabs:
             family: Qwen3.8-Flash-Next
             label: "UD-IQ4_XS-v31"
             model: Qwen3.8-Flash-Next UD-IQ4_XS
-            command: ~/Strata/run-strata.sh --model iq4_xs-v31 --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model iq4_xs-v31 --host {host} --context {context} --port {port}
           q4:
             family: Qwen3.8-Flash-Next
             label: "UD-Q4_K_XL"
             model: Qwen3.8-Flash-Next UD-Q4_K_XL
-            command: ~/Strata/run-strata.sh --model q4_k_xl --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model q4_k_xl --host {host} --context {context} --port {port}
           q5:
             family: Qwen3.8-Flash-Next
             label: "UD-Q5_K_XL"
             model: Qwen3.8-Flash-Next UD-Q5_K_XL
-            command: ~/Strata/run-strata.sh --model q5_k_xl --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model q5_k_xl --host {host} --context {context} --port {port}
           q6:
             family: Qwen3.8-Flash-Next
             label: "UD-Q6_K_XL"
             model: Qwen3.8-Flash-Next UD-Q6_K_XL
-            command: ~/Strata/run-strata.sh --model q6_k_xl --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model q6_k_xl --host {host} --context {context} --port {port}
           q8:               # the model on the PC is Q8_0 (models/Q8_0)
             family: Qwen3.8-Flash-Next
             label: "UD-Q8_K_XL"
             model: Qwen3.8-Flash-Next Q8_0
-            command: ~/Strata/run-strata.sh --model q8_k_xl --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model q8_k_xl --host {host} --context {context} --port {port}
           qwen4_q4:
             family: Qwen4-35B-A3B
             label: "UD-Q4_K_XL"
             model: Qwen4-35B-A3B q4
-            command: ~/Strata/run-strata.sh --model qwen4-q4 --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model qwen4-q4 --host {host} --context {context} --port {port}
           qwen4_q6:
             family: Qwen4-35B-A3B
             label: "UD-Q6_K_XL"
             model: Qwen4-35B-A3B q6
-            command: ~/Strata/run-strata.sh --model qwen4-q6 --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model qwen4-q6 --host {host} --context {context} --port {port}
           qwen4_q8:
             family: Qwen4-35B-A3B
             label: "UD-Q8_K_XL"
             model: Qwen4-35B-A3B q8
-            command: ~/Strata/run-strata.sh --model qwen4-q8 --host {host} --context {context} --port {port}
+            command: ~/ai-start-scripts/strata/run-strata.sh --model qwen4-q8 --host {host} --context {context} --port {port}
           # hy4:              # another model, another script: no --model, its own --context
           #   label: "Tencent / Hy-4"
           #   model: Tencent Hy-4
@@ -193,7 +193,7 @@ tabs:
         ready:
           url: "http://{host}:{port}/v1/models"
           timeout: 120
-        stop: ~/Strata/stop.sh
+        stop: ~/ai-start-scripts/strata/stop.sh
         # strata launch --status prints "<name>: <state> at <url>" for each launch in
         # state starting or ready ("Nothing from `strata launch` is running." if none).
         # Not --output json: with a launch running Strata prints that line after the
@@ -231,15 +231,15 @@ tabs:
           gemma-q8:
             label: "Gemma-4-26B-A4B-it · 8 bit"
             model: Gemma-4-26B-A4B-it 8 bit
-            command: ~/TurboFF/run-turboff.sh -model gemma4-8bit -ctx {context} -host 192.168.1.101 -port {port}
+            command: ~/ai-start-scripts/turboff/run-turboff.sh -model gemma4-8bit -ctx {context} -host 192.168.1.101 -port {port}
           gemma-q4:
             label: "Gemma-4-26B-A4B-it · 4 bit (QAT)"
             model: Gemma-4-26B-A4B-it QAT 4 bit
-            command: ~/TurboFF/run-turboff.sh -model gemma4 -ctx {context} -host 192.168.1.101 -port {port}
+            command: ~/ai-start-scripts/turboff/run-turboff.sh -model gemma4 -ctx {context} -host 192.168.1.101 -port {port}
           qwen36-q4:
             label: "Qwen3.6-35B-A3B · 4 bit"
             model: Qwen3.6-35B-A3B 4 bit
-            command: ~/TurboFF/run-turboff.sh -model qwen36 -ctx {context} -host 192.168.1.101 -port {port}
+            command: ~/ai-start-scripts/turboff/run-turboff.sh -model qwen36 -ctx {context} -host 192.168.1.101 -port {port}
         options:            # {context} in the commands above
           context:
             legend: Context
@@ -249,7 +249,7 @@ tabs:
               256k: 262144
               128k: 131072
               64k: 65536
-        stop: ~/TurboFF/stop.sh
+        stop: ~/ai-start-scripts/turboff/stop.sh
         # [/]: the pattern does not match the text of this very command.
         running: pgrep -f '[/]TurboFieldfareServer( |$)' >/dev/null
         exclusive_with: [llama-server, splash]
@@ -273,8 +273,8 @@ tabs:
           qwen4-q4:          # + MTP drafter Qwen3.8-27B-MTP-4bit (speculative decoding)
             label: "Qwen4-35B · 4 bit"
             model: Qwen4-35B-A3B 4 bit (UD-GGUF)
-            command: ~/Llama/run-qwen4-llama-mac.sh
-        stop: ~/Llama/stop.sh
+            command: ~/ai-start-scripts/llama/run-qwen4-llama-mac.sh
+        stop: ~/ai-start-scripts/llama/stop.sh
         running: pgrep -f '[/]llama-server( |$)' >/dev/null
         exclusive_with: [turbofieldfare, splash]
         # Live line: /metrics in JSON. Busy or idle (no phase while a request runs),
