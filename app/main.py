@@ -14,19 +14,21 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
+import shlex
 import sys
 from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import Config, Section, Tab, load_config
 from .jobs import CheckFailed, Conflicting, JobManager, SectionBusy, stop_steps
 from .metrics import TIMEOUT, MetricsPoller
-from .runner import DryRunRunner, Runner, SubprocessRunner
+from .runner import DryRunRunner, Runner, SubprocessRunner, build_ssh_argv, clean_line
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 # Written by container/build.sh into the image (/app/VERSION); absent in a checkout.
@@ -47,6 +49,29 @@ class RunRequest(BaseModel):
 
 def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() not in ("", "0", "false", "no")
+
+
+# Control characters left by clean_line after ANSI escapes: a browser renders them
+# as replacement boxes. Tabs stay; newlines cannot appear (readline splits on them).
+_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _log_tail_command(pattern: str) -> str:
+    """The remote command that tails the newest file matching the log pattern.
+
+    The pattern may be a path or a glob (then the newest match is followed). A `~`
+    becomes `$HOME` unquoted -- shlex.quote would freeze it between single quotes
+    and the shell would never expand it. The glob must stay unquoted too.
+    """
+    prefix = ""
+    if pattern.startswith("~/"):
+        prefix, pattern = "$HOME/", pattern[2:]
+    pat = prefix + (pattern if any(c in pattern for c in "*?[") else shlex.quote(pattern))
+    return (
+        f"f=$(ls -t {pat} 2>/dev/null | head -1); "
+        f'if [ -n "$f" ]; then tail -n 200 -F -- "$f"; '
+        f'else echo "Log file not found: {pat}"; fi'
+    )
 
 
 def _version() -> str:
@@ -100,6 +125,7 @@ def _config_view(config: Config, dry_run: bool) -> dict:
                     ],
                     "exclusive_with": s.exclusive_with,
                     "has_metrics": s.metrics is not None,
+                    "has_log": s.log_file is not None,
                     "endpoint": s.endpoint,
                     "can_run": s.can_run,
                     "can_stop": s.can_stop,
@@ -254,6 +280,56 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
         find_section(tab_id, section_id)
         job = jobs.last(tab_id, section_id)
         return {"job": job.to_dict() if job else None}
+
+    @app.get("/api/sections/{tab_id}/{section_id}/log-stream")
+    async def stream_log(tab_id: str, section_id: str):
+        """SSE stream of the engine's log file via SSH tail -f."""
+        tab, section = find_section(tab_id, section_id)
+        if not section.log_file:
+            raise HTTPException(400, "No log file configured for this section")
+
+        async def generate():
+            if dry_run:
+                yield f"data: [dry-run] would stream {section.log_file} from {config.hosts[tab.host].address}\n\n"
+                return
+            argv = build_ssh_argv(config.ssh, config.hosts[tab.host], _log_tail_command(section.log_file))
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+
+            try:
+                while True:
+                    try:
+                        line = await asyncio.wait_for(proc.stdout.readline(), timeout=15)
+                    except asyncio.TimeoutError:
+                        # SSE comment: keeps proxies from closing an idle stream.
+                        yield ": keep-alive\n\n"
+                        continue
+                    if not line:
+                        break
+                    yield f"data: {_CTRL.sub('', clean_line(line))}\n\n"
+            except asyncio.CancelledError:
+                pass
+            finally:
+                if proc.returncode is None:
+                    proc.terminate()
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        proc.kill()
+                        await proc.wait()
+
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app

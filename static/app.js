@@ -592,13 +592,56 @@ class OutputDialog {
     this.stateEl = document.getElementById("output-state");
     this.preEl = document.getElementById("output-log");
     this.copyBtn = document.getElementById("output-copy");
+    this.engineWrap = document.getElementById("engine-log-wrap");
+    this.engineLog = document.getElementById("engine-log");
+    this.engineState = document.getElementById("engine-log-state");
     this.card = null;
+    this.stream = null;   // the EventSource of the engine log, while it is open
 
     document.getElementById("output-close").addEventListener("click", () => this.el.close());
     this.copyBtn.addEventListener("click", () => this.copy());
     // A click on the backdrop (outside the dialog) closes it.
     this.el.addEventListener("click", (e) => { if (e.target === this.el) this.el.close(); });
-    this.el.addEventListener("close", () => { this.card = null; });
+    this.el.addEventListener("close", () => { this.card = null; this.stopStream(); });
+  }
+
+  // The engine's own log: a live `tail -f` over ssh, streamed to the page (SSE).
+  startStream(card) {
+    this.stopStream();
+    this.engineWrap.hidden = false;
+    this.engineLog.textContent = "";
+    this.setEngineState("connecting…", "");
+    const es = new EventSource(`${card.base}/log-stream`);
+    this.stream = es;
+    es.onopen = () => this.setEngineState("live", "live");
+    es.onmessage = (e) => {
+      const atBottom = this.engineLog.scrollHeight - this.engineLog.scrollTop - this.engineLog.clientHeight < 24;
+      this.engineLog.textContent += (this.engineLog.textContent ? "\n" : "") + e.data;
+      const lines = this.engineLog.textContent.split("\n");
+      if (lines.length > 2000) this.engineLog.textContent = lines.slice(-1500).join("\n");
+      if (atBottom) this.engineLog.scrollTop = this.engineLog.scrollHeight;
+    };
+    es.onerror = () => {   // the server ended the stream (or the connection dropped)
+      if (this.stream === es) {
+        this.setEngineState("stream closed", "closed");
+        es.close();
+        this.stream = null;
+      }
+    };
+  }
+
+  stopStream() {
+    if (this.stream) {
+      this.stream.close();
+      this.stream = null;
+    }
+    this.engineWrap.hidden = true;
+  }
+
+  setEngineState(text, state) {
+    this.engineState.textContent = text;
+    if (state) this.engineState.dataset.state = state;
+    else delete this.engineState.dataset.state;
   }
 
   get shown() {
@@ -613,6 +656,9 @@ class OutputDialog {
     this.fill();
     this.el.showModal();
     this.preEl.scrollTop = this.preEl.scrollHeight;   // the newest lines first to read
+    // The engine log, when the section has one: it is a live view of its log file.
+    if (card.section.has_log) this.startStream(card);
+    else this.stopStream();
   }
 
   // Called by the card on every poll: only the card whose log is open is followed.

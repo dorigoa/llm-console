@@ -117,6 +117,8 @@ tabs:
         exclusive_with: [strata]
         # Live line: /slots (phase, tokens so far) and /metrics (MTP drafts).
         metrics: { kind: llama-server, url: "http://{host}:{port}" }
+        # The engine's own log: the Output window tails the newest one live.
+        log_file: ~/ai-start-scripts/llama/llama-server-*.log
         ready:
           url: "http://{host}:{port}/v1/models"
           process: llama-server
@@ -194,6 +196,10 @@ tabs:
           url: "http://{host}:{port}/v1/models"
           timeout: 120
         stop: ~/ai-start-scripts/strata/stop.sh
+        # Strata's own log of the running launch: one launch-<build>-<ctx>.server.log
+        # per launch in ~/.local/state/strata/runtime; the glob + newest-match makes
+        # the Output window follow the active one.
+        log_file: ~/.local/state/strata/runtime/launch-*.server.log
         # strata launch --status prints "<name>: <state> at <url>" for each launch in
         # state starting or ready ("Nothing from `strata launch` is running." if none).
         # Not --output json: with a launch running Strata prints that line after the
@@ -253,6 +259,9 @@ tabs:
         # [/]: the pattern does not match the text of this very command.
         running: pgrep -f '[/]TurboFieldfareServer( |$)' >/dev/null
         exclusive_with: [llama-server, splash]
+        # The engine's own log: a new turboff-<timestamp>.log per Run; the Output
+        # window tails the newest one live.
+        log_file: ~/ai-start-scripts/turboff/turboff-*.log
         # Live line: /metrics, with the running_* gauges of the fork (dorigoa/turbo-fieldfare-fork).
         metrics: { kind: turbofieldfare, url: "http://192.168.1.101:{port}" }
         ready:
@@ -307,11 +316,23 @@ tabs:
               echo "Ready: splash is serving on {host}:{port}"; exit 0; fi; sleep 2; done;
               echo "run-qwen4.sh exited before the API answered:" >&2;
               tail -n 20 ~/ai-start-scripts/splash/run.log >&2; exit 1
-        stop: ~/ai-start-scripts/splash/stop.sh
-        # Both the engine and its server wrapper run from the brew Cellar.
-        # [/]: the pattern does not match the text of this very command.
-        running: pgrep -f '[C]ellar/splash/' >/dev/null
+        # splash serve is a chain: run-qwen4.sh -> python3 -m server.server -> engine splash.
+        # stop.sh only kills the engine binary ("killall splash"): the python wrapper
+        # survives and relaunches it. Kill all three, wrapper before engine so it
+        # cannot relaunch. No install-path assumption: killall matches the engine by
+        # process name, the rest by module/script name. The [x] trick keeps pkill from
+        # matching the shell that runs this very command.
+        stop: >-
+          pkill -KILL -f '[r]un-qwen4.sh' || true;
+          pkill -KILL -f '[-]m server[.]server' || true;
+          killall -q -KILL splash || true
+        # The engine or its server wrapper: either means splash is up. Same names as
+        # stop, so no install-path assumption; [-]/[.] keep pgrep off this very command.
+        running: pgrep -f '[-]m server[.]server' >/dev/null || pgrep -x splash >/dev/null
         exclusive_with: [turbofieldfare, llama-server]
         # Live line: /metrics in the Prometheus text format (splash_* gauges and
         # counters): phase, speeds and the last request, MTP acceptance included.
         metrics: { kind: splash, url: "http://{host}:{port}" }
+        # The engine's own log (the Run command above nohups the script into it):
+        # the Output window tails it live.
+        log_file: ~/ai-start-scripts/splash/run.log

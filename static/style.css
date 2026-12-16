@@ -387,6 +387,7 @@ dialog #run-desc { margin: -6px 0 14px; font-size: 0.92rem; }
 
 #output-log {
   flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
   padding: 16px 20px 22px;
   overflow: auto;
@@ -400,6 +401,64 @@ dialog #run-desc { margin: -6px 0 14px; font-size: 0.92rem; }
 
 #output-log.empty { color: #7f8a97; }
 #output-log:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+
+/* The engine log: a live tail -f over ssh, below the job output. */
+
+.engine-log {
+  /* Percentage bases, not `auto`: the window is the dialog's height, not the
+     text's -- a long engine log must not squeeze the job output away. */
+  flex: 1 1 60%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.engine-log[hidden] { display: none; }
+
+/* With the engine log open, the two logs share the dialog 40/60, whatever
+   the two <pre>s contain. */
+#output-dialog:has(.engine-log:not([hidden])) #output-log { flex: 1 1 40%; }
+
+.engine-log-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 20px;
+  background: #0b0e11;
+  border-bottom: 1px solid #232a33;
+}
+
+.engine-log-head h3 {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9aa5b1;
+}
+
+#engine-log-state { font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+#engine-log-state[data-state="live"] { color: var(--ok); }
+#engine-log-state[data-state="closed"] { color: #7f8a97; }
+
+#engine-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 20px 18px;
+  overflow: auto;
+  background: #0b0e11;
+  color: #e6e9ed;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-color: #3a424c #0b0e11;
+}
+
+#engine-log:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
 
 @media (max-width: 600px) {
   #output-dialog {

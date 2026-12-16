@@ -265,6 +265,9 @@ class Section(_Model):
     # The card's live line (idle, prefill, generating, tok/s, MTP acceptance);
     # None = no live line.
     metrics: Metrics | None = None
+    # Path to the engine's log file (can be a glob pattern for timestamped logs).
+    # When set, the Output dialog shows a live stream of this file via SSE.
+    log_file: str | None = None
 
     @field_validator("variants", mode="before")
     @classmethod
