@@ -257,7 +257,6 @@ tabs:
             description: Lower it when the Mac is short of memory (many apps open).
             default: 256k
             choices:        # tokens; the radio buttons show the ids
-              1024k: 1048576
               512k: 524288
               256k: 262144
               128k: 131072
