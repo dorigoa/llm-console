@@ -217,12 +217,13 @@ tabs:
     # MacStudio1 (M4 Max, 36 GB). The engines serve on 192.168.1.101 with the
     # port each section names (8000 here; raspy
     # forwards 127.0.0.1:9080 there, tailnet :9443) and only one fits in memory:
-    # they exclude each other. The TurboFieldfare and Llama.cpp scripts start the
-    # server in the background and return once it answers, or fail as soon as it
-    # exits; they check that the port is free first (lsof: macOS has no ss, so no
-    # ready.process here). run-qwen4.sh of Splash serves in the foreground
-    # instead, so its Run command nohups it into a log and waits for the API
-    # itself (failing with the tail of the log as soon as the script exits).
+    # they exclude each other. The TurboFieldfare script starts the server in the
+    # background and returns once it answers, or fails as soon as it exits; it
+    # checks that the port is free first (lsof: macOS has no ss, so no
+    # ready.process here). run-qwen4-llama-mac.sh of Llama.cpp and run-qwen4.sh
+    # of Splash serve in the foreground instead, so their Run commands nohup them
+    # into a log and wait for the API themselves (failing with the tail of the
+    # log as soon as the script exits).
     sections:
       - id: turbofieldfare
         label: TurboFieldfare
@@ -267,28 +268,41 @@ tabs:
         ready:
           url: "http://192.168.1.101:{port}/v1/models"
           timeout: 60
-      - id: llama-server         # mlx_vlm.server
+      - id: llama-server         # llama.cpp llama-server
         label: Llama.cpp
-        description: "Models: Qwen4-35B-A3B Q4_K_XL"
+        description: "Models: Qwen4-35B-A3B UD-IQ4_XS"
         variants_legend: Model
-        port: 8000          # the -port of run-mlx.sh and the port the app scrapes
+        port: 8000          # the --port of run-qwen4-llama-mac.sh and the port the app scrapes
         stop_before_run: true
-        run_timeout: 360    # the script itself gives up after 300 s
+        run_timeout: 360    # brew update llama.cpp runs first, then the model loads
         stop_timeout: 60
         default_variant: qwen4-q4
-        # The script also passes --max-tokens 32768 --kv-bits 8 --enable-thinking
-        # --thinking-budget 4096 and the prefix cache (its defaults).
-        variants:           # from the Hugging Face cache in /Volumes/Home/hf_models
-          qwen4-q4:          # + MTP drafter Qwen3.8-27B-MTP-4bit (speculative decoding)
-            label: "Qwen4-35B · 4 bit"
-            model: Qwen4-35B-A3B 4 bit (UD-GGUF)
-            command: ~/ai-start-scripts/llama/run-qwen4-llama-mac.sh
+        # The script runs `brew update llama.cpp` and then llama-server in the
+        # foreground (its output teed into llama-server.log), so it never returns:
+        # the Run command nohups it into run.log and waits for /v1/models itself,
+        # failing with the tail of the log as soon as the script exits. The script
+        # passes --host 192.168.1.101 --port 8000 and -fa/--jinja/--metrics itself.
+        variants:           # from /Volumes/Home/gguf, split GGUF (MTP embedded)
+          qwen4-q4:          # UD-IQ4_XS, speculative decoding via --spec-type draft-mtp
+            label: "Qwen4-35B · 4 bit (UD-IQ4_XS)"
+            model: Qwen4-35B-A3B UD-IQ4_XS
+            command: >-
+              cd ~/ai-start-scripts/llama;
+              nohup ./run-qwen4-llama-mac.sh >run.log 2>&1 & pid=$!;
+              while kill -0 "$pid" 2>/dev/null; do
+              if curl -fs -o /dev/null --max-time 5 http://{host}:{port}/v1/models; then
+              echo "Ready: llama-server is serving on {host}:{port}"; exit 0; fi; sleep 2; done;
+              echo "run-qwen4-llama-mac.sh exited before the API answered:" >&2;
+              tail -n 20 ~/ai-start-scripts/llama/llama-server.log >&2; exit 1
         stop: ~/ai-start-scripts/llama/stop.sh
         running: pgrep -f '[/]llama-server( |$)' >/dev/null
         exclusive_with: [turbofieldfare, splash]
-        # Live line: /metrics in JSON. Busy or idle (no phase while a request runs),
-        # and the last request; no MTP acceptance (only in each answer's timings).
-        metrics: { kind: mlx-vlm, url: "http://192.168.1.101:{port}" }
+        # Live line: /slots (phase, tokens so far) and /metrics (llamacpp_* counters,
+        # MTP drafts included): the script passes --metrics.
+        metrics: { kind: llama-server, url: "http://192.168.1.101:{port}" }
+        # The script's own log (cwd is its directory, where tee writes it):
+        # the Output window tails it live.
+        log_file: ~/ai-start-scripts/llama/llama-server.log
         ready:
           url: "http://192.168.1.101:{port}/v1/models"
           timeout: 60

@@ -101,8 +101,8 @@ def test_repo_config_mac_tab():
     config = load_config(REPO_CONFIG)
     mac = config.tab("mac")
     assert config.hosts[mac.host].address == "192.168.1.101"
-    turbo, mlx = mac.sections
-    assert (turbo.id, mlx.id) == ("turbofieldfare", "mlx-vlm")
+    turbo, mac_llama, splash = mac.sections
+    assert [s.id for s in mac.sections] == ["turbofieldfare", "llama-server", "splash"]
     assert list(turbo.variants) == ["gemma-q8", "gemma-q4", "qwen36-q4"]
     assert turbo.default_variant == "gemma-q8"
     context = turbo.options["context"]
@@ -110,24 +110,25 @@ def test_repo_config_mac_tab():
     assert [c.value for c in context.choices.values()] == ["262144", "131072", "65536"]
     # The default Run: Gemma 8 bit with 256k of context.
     assert turbo.command("gemma-q8", turbo.choose({})) == (
-        "~/TurboFF/run-turboff.sh -model gemma4-8bit -ctx 262144 -host 192.168.1.101 -port 8080")
+        "~/ai-start-scripts/turboff/run-turboff.sh -model gemma4-8bit -ctx 262144"
+        " -host 192.168.1.101 -port 8000")
     assert turbo.command("qwen36-q4", {"context": "64k"}).startswith(
-        "~/TurboFF/run-turboff.sh -model qwen36 -ctx 65536 ")
-    assert turbo.stop == "~/TurboFF/stop.sh" and turbo.stop_before_run
-    assert list(mlx.variants) == ["gemma-q4", "qwen-q4"] and mlx.default_variant == "qwen-q4" and not mlx.options
-    assert mlx.command("qwen-q4", {}) == (
-        "~/MLX/run-mlx.sh -model mlx-community/Qwen3.8-27B-4bit"
-        " -draft-model mlx-community/Qwen3.8-27B-MTP-4bit -host 192.168.1.101 -port 8080")
-    # Gemma names its own drafter: without -draft-model the script would add Qwen's.
-    assert mlx.command("gemma-q4", {}) == (
-        "~/MLX/run-mlx.sh -model mlx-community/gemma-4-31B-it-4bit"
-        " -draft-model mlx-community/gemma-4-31B-it-assistant-bf16 -host 192.168.1.101 -port 8080")
-    assert mlx.stop == "~/MLX/stop.sh" and mlx.stop_before_run
-    assert turbo.exclusive_with == ["mlx-vlm"] and mlx.exclusive_with == ["turbofieldfare"]
-    for section in (turbo, mlx):
+        "~/ai-start-scripts/turboff/run-turboff.sh -model qwen36 -ctx 65536 ")
+    assert turbo.stop == "~/ai-start-scripts/turboff/stop.sh" and turbo.stop_before_run
+    # Llama.cpp: run-qwen4-llama-mac.sh serves in the foreground, so the Run command
+    # nohups it into run.log and waits for /v1/models itself.
+    assert list(mac_llama.variants) == ["qwen4-q4"] and mac_llama.default_variant == "qwen4-q4"
+    assert not mac_llama.options
+    assert "nohup ./run-qwen4-llama-mac.sh >run.log 2>&1 & pid=$!" in mac_llama.command("qwen4-q4", {})
+    assert mac_llama.stop == "~/ai-start-scripts/llama/stop.sh" and mac_llama.stop_before_run
+    # The three Mac engines share port 8000 and exclude each other.
+    assert turbo.exclusive_with == ["llama-server", "splash"]
+    assert mac_llama.exclusive_with == ["turbofieldfare", "splash"]
+    assert splash.exclusive_with == ["turbofieldfare", "llama-server"]
+    for section in (turbo, mac_llama):
         # No ready.process on macOS (no ss): the scripts check the port and the process.
-        assert section.ready.url == "http://192.168.1.101:8080/v1/models" and section.ready.process is None
-        assert section.running.startswith("pgrep -f '[/]")
+        assert section.ready.url == "http://192.168.1.101:8000/v1/models" and section.ready.process is None
+        assert section.running.startswith("pgrep -f '[")
 
 
 def test_repo_config_splash_section():
@@ -162,8 +163,9 @@ def test_repo_config_metrics():
     assert found == {
         ("linux", "llama-server"): ("llama-server", "http://192.168.1.200:8000"),
         ("linux", "strata"): ("strata", "http://192.168.1.200:8000"),
-        ("mac", "turbofieldfare"): ("turbofieldfare", "http://192.168.1.101:8080"),
-        ("mac", "mlx-vlm"): ("mlx-vlm", "http://192.168.1.101:8080"),
+        ("mac", "turbofieldfare"): ("turbofieldfare", "http://192.168.1.101:8000"),
+        ("mac", "llama-server"): ("llama-server", "http://192.168.1.101:8000"),
+        ("mac", "splash"): ("splash", "http://192.168.1.101:8000"),
     }
 
 
@@ -539,7 +541,7 @@ def test_ready_port(url, port):
     ({"metrics": {"kind": "strata", "url": "http://10.0.0.1:8000"},
       "ready": {"url": "http://10.0.0.1:9000/health"}}, "10.0.0.1:8000"),
     ({"ready": {"url": "http://10.0.0.1/health"}}, "10.0.0.1:80"),
-    ({"metrics": {"kind": "mlx-vlm", "url": "https://[fd00::1]"}}, "[fd00::1]:443"),
+    ({"metrics": {"kind": "splash", "url": "https://[fd00::1]"}}, "[fd00::1]:443"),
     ({}, None),
 ])
 def test_endpoint(extra, endpoint):

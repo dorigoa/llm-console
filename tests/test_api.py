@@ -11,7 +11,6 @@ pytestmark = pytest.mark.anyio
 STRATA = "/api/sections/linux/strata"
 LLAMA = "/api/sections/linux/llama-server"
 TURBO = "/api/sections/mac/turbofieldfare"
-MLX = "/api/sections/mac/mlx-vlm"
 # The variant commands as the Run above builds them: the default KV cache (256k),
 # the address of the host of the tab ({host} replaced at load) and the port (8000).
 SCRIPTS = {
@@ -110,7 +109,7 @@ async def test_config_view(client):
     }]
     assert mac["label"] == "Mac"
     assert mac["host"]["address"] == "192.168.1.101"
-    turbo, mlx = mac["sections"]
+    turbo, mac_llama, splash = mac["sections"]
     assert [v["id"] for v in turbo["variants"]] == ["gemma-q8", "gemma-q4", "qwen36-q4"]
     assert turbo["default_variant"] == "gemma-q8"
     assert turbo["options"] == [{
@@ -120,10 +119,12 @@ async def test_config_view(client):
         "choices": [{"id": "256k", "label": "256k"}, {"id": "128k", "label": "128k"},
                     {"id": "64k", "label": "64k"}],
     }]
-    assert mlx["label"] == "MLX" and [v["id"] for v in mlx["variants"]] == ["gemma-q4", "qwen-q4"]
-    assert mlx["default_variant"] == "qwen-q4"
-    assert mlx["options"] == []
-    assert turbo["exclusive_with"] == ["mlx-vlm"] and mlx["exclusive_with"] == ["turbofieldfare"]
+    assert [s["id"] for s in mac["sections"]] == ["turbofieldfare", "llama-server", "splash"]
+    assert mac_llama["label"] == "Llama.cpp" and [v["id"] for v in mac_llama["variants"]] == ["qwen4-q4"]
+    assert splash["label"] == "Splash" and [v["id"] for v in splash["variants"]] == ["qwen4-q4"]
+    assert turbo["exclusive_with"] == ["llama-server", "splash"]
+    assert mac_llama["exclusive_with"] == ["turbofieldfare", "splash"]
+    assert splash["exclusive_with"] == ["turbofieldfare", "llama-server"]
     # Commands, and the option values that go into them, never leave the server.
     assert ".sh" not in r.text and "~/" not in r.text and "killall" not in r.text
     assert "pgrep" not in r.text and "jq" not in r.text and "262144" not in r.text
@@ -207,18 +208,6 @@ async def test_turbofieldfare_run_with_context(client, fake_runner, options, con
         f"; ~/TurboFF/run-turboff.sh -model gemma4-8bit -ctx {context} -host 192.168.1.101 -port 8080")
     assert "curl -fs -o /dev/null --max-time 5 http://192.168.1.101:8080/v1/models" in commands[2]
     assert [timeout for _, timeout in fake_runner.calls] == [60, 360, 60]
-    # Before the run: is mlx_vlm.server on?
-    assert len(fake_runner.probes) == 1 and "pgrep -f '[/]mlx_vlm[.]server( |$)'" in fake_runner.probes[0]
-
-
-async def test_mlx_run(client, fake_runner):
-    r = await client.post(f"{MLX}/run", json={"variant": "qwen-q4"})
-    assert r.status_code == 202
-    job = await wait_done(client, r.json()["job_id"])
-    assert job["state"] == "succeeded" and job["options"] == {}
-    assert fake_runner.remote_commands[1].endswith(
-        "; ~/MLX/run-mlx.sh -model mlx-community/Qwen3.8-27B-4bit"
-        " -draft-model mlx-community/Qwen3.8-27B-MTP-4bit -host 192.168.1.101 -port 8080")
 
 
 @pytest.mark.parametrize("options", [{"context": "32k"}, {"ctx": "64k"}, {"context": "64k; rm -rf ~"},
@@ -235,15 +224,12 @@ async def test_options_of_a_section_without_options_are_400(client, fake_runner)
     assert fake_runner.calls == []
 
 
-@pytest.mark.parametrize(("path", "variant", "on", "other"), [
-    (MLX, "qwen-q4", "TurboFieldfareServer", {"id": "turbofieldfare", "label": "TurboFieldfare", "reason": "on"}),
-    (TURBO, "gemma-q4", "mlx_vlm", {"id": "mlx-vlm", "label": "MLX", "reason": "on"}),
-])
-async def test_mac_engines_exclude_each_other(client, fake_runner, path, variant, on, other):
-    fake_runner.probe_codes[on] = 0
-    r = await client.post(f"{path}/run", json={"variant": variant})
+async def test_mac_engines_exclude_each_other(client, fake_runner):
+    fake_runner.probe_codes["[/]llama-server( |$)"] = 0
+    r = await client.post(f"{TURBO}/run", json={"variant": "gemma-q4"})
     assert r.status_code == 409
-    assert r.json()["detail"]["conflicts"] == [other]
+    assert r.json()["detail"]["conflicts"] == [
+        {"id": "llama-server", "label": "Llama.cpp", "reason": "on"}]
     assert fake_runner.calls == []
 
 

@@ -3,9 +3,8 @@
 Every POLL_SECONDS the app asks every section with `metrics` in config.yaml, all
 at once, and keeps the latest answer; the page shows it as the card's live line.
 An engine counts as on when its endpoint answers the way that kind of engine
-does: llama-server and Strata share port 8000, TurboFieldfare and mlx_vlm.server
-share 8080, and each reader recognizes its own engine's answer (anything else is
-"off").
+does: llama-server and Strata share port 8000, and each reader recognizes its
+own engine's answer (anything else is "off").
 
 What each kind gives (see PLAN.md §15 and §16):
 - llama-server: /slots for the phase and the token counts so far (its /metrics
@@ -18,9 +17,6 @@ What each kind gives (see PLAN.md §15 and §16):
 - turbofieldfare: /metrics, with the running_* gauges of the fork (phase, prompt
   progress, tokens so far, speeds) and its last_* gauges; an older build gives
   busy/idle only.
-- mlx-vlm: /metrics in JSON: the model loading, requests in flight (busy, with no
-  phase or tokens so far: it records a request when it ends), and the last
-  request with its speeds and tokens. No MTP acceptance.
 - splash: /metrics in the Prometheus text format (splash_* gauges and counters):
   splash_ready for the loaded model, splash_scheduler_prefilling/decoding for the
   phase of the running request, the splash_* counters for its tokens and for the
@@ -59,9 +55,6 @@ class LastRequest:
 
     # Prompt tokens computed (not taken from a cache) per second of prefill.
     prefill_tok_s: float | None = None
-    # Seconds of prefill, when the speed cannot be told (mlx_vlm with a prefix
-    # cache does not say how many prompt tokens it took from it).
-    prefill_s: float | None = None
     # Tokens generated per second of generation.
     gen_tok_s: float | None = None
     # Tokens the request filled in the context (prompt + generated), of the
@@ -336,53 +329,6 @@ class TurboFieldfareReader(Reader):
         return Live("idle", last=last)
 
 
-class MlxVlmReader(Reader):
-    """/metrics in JSON (mlx_vlm 0.8): `server` is the state of the model (loading,
-    ready, failed), `summary.in_flight` the requests running, `latest` the last
-    finished one. mlx_vlm records a request only when it ends, so while one runs
-    there is no phase and no token count: busy. The MTP drafts are only in each
-    answer's `timings`, not here."""
-
-    async def read(self, client: httpx.AsyncClient, now: float) -> Live:
-        r = await client.get(f"{self.url}/metrics")
-        data = _json(r) if r.status_code == 200 else None
-        if (not isinstance(data, dict) or not isinstance(data.get("server"), dict)
-                or not isinstance(data.get("summary"), dict)):
-            return self.off(f"no mlx_vlm metrics (HTTP {r.status_code})")
-        server = data["server"]
-        last = _mlx_vlm_last(data.get("latest"), server)
-        if server.get("preload_in_progress"):            # the model given with --model
-            return Live("loading", last=last)
-        if (data["summary"].get("in_flight") or 0) > 0:  # loading on demand counts too
-            return Live("busy", last=last)
-        if server.get("model_ready"):
-            return Live("idle", last=last)
-        failed = (server.get("preload_failures") or {}).get("text_generation")
-        if isinstance(failed, dict):
-            return Live("unknown", note=f"loading the model failed: {failed.get('error')}", last=last)
-        return Live("unloaded", last=last)
-
-
-def _mlx_vlm_last(latest: Any, server: dict) -> LastRequest | None:
-    """The engine's own speeds of the last request: prompt tokens per second of
-    prefill, and generated tokens (thinking included) per second of decode.
-
-    With the prefix cache (APC) on, mlx_vlm's prefill_tok_s divides the whole
-    prompt by the time it took to compute only the part not in the cache (e.g.
-    37,290 tokens over 0.4 s: 92,453 tok/s), and nothing in /metrics says how
-    many came from the cache: the line gives the prefill time instead."""
-    if not isinstance(latest, dict):
-        return None
-    prompt, generated = latest.get("prompt_tokens"), latest.get("generated_tokens")
-    apc = (server.get("apc") or {}).get("enabled")
-    return LastRequest(
-        prefill_tok_s=None if apc else latest.get("prefill_tok_s"),
-        prefill_s=latest.get("prompt_eval_time_s") if apc else None,
-        gen_tok_s=latest.get("decode_tok_s"),
-        context=int(prompt) + int(generated or 0) if prompt else None,
-        max_context=_int(server.get("effective_context_limit"))).known()
-
-
 class SplashReader(Reader):
     """/metrics in the Prometheus text format: splash_ready says the model is
     loaded, splash_scheduler_prefilling / splash_scheduler_decoding what the
@@ -472,7 +418,6 @@ READERS: dict[str, type[Reader]] = {
     "llama-server": LlamaServerReader,
     "strata": StrataReader,
     "turbofieldfare": TurboFieldfareReader,
-    "mlx-vlm": MlxVlmReader,
     "splash": SplashReader,
 }
 
