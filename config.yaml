@@ -247,6 +247,10 @@ tabs:
             label: "Qwen3.6-35B-A3B · 4 bit"
             model: Qwen3.6-35B-A3B 4 bit
             command: ~/ai-start-scripts/turboff/run-turboff.sh -model qwen36 -ctx {context} -host 192.168.1.101 -port {port}
+          qwen4-q4:
+            label: "Qwen4-35B-A3B · 4 bit"
+            model: Qwen4-35B-A3B 4 bit
+            command: ~/ai-start-scripts/turboff/run-turboff.sh -model qwen4 -ctx {context} -host 192.168.1.101 -port {port}
         options:            # {context} in the commands above
           context:
             legend: Context
