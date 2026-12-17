@@ -95,6 +95,7 @@ tabs:
               64k: 65536
               128k: 131072
               256k: 262144
+              512k: 524288
               768k: 786432    # Qwen4's default (variant defaults); too much for the others
               1024k: { value: 1048576, label: "1M" }   # Qwen4's maximum (n_ctx_train)
           kv8:              # a checkbox: checked adds the flag, unchecked adds nothing
