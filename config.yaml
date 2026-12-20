@@ -79,12 +79,18 @@ tabs:
             family: Gemma-4-31B
             label: "8 bit (UD-Q8_K_XL)"
             model: Gemma-4-31B-it UD-Q8_K_XL
-            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family gemma -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family gemma4 -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
           gemma-q4:         # -quant-model → QAT UD-Q4_K_XL + drafter mtp-gemma-4-31B-it-Q4_0
             family: Gemma-4-31B
             label: "4 bit (QAT UD-Q4_K_XL)"
             model: Gemma-4-31B-it QAT UD-Q4_K_XL
-            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family gemma -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family gemma4 -quant-model -split tensor -port {port} -host {host} -ctx {context}{kv8}{mtp}
+          mistral-q8:         # -quant-model → QAT UD-Q4_K_XL + drafter mtp-gemma-4-31B-it-Q4_0
+            family: Mistral-5-Nano
+            label: "Mistra 5 Nano 8 bit (UD-Q8_K_XL)"
+            model: NemoChonk-Nano-95B-A7B-Preview UD-Q8_K_XL
+            defaults: { context: "256k", kv8: "on" }
+            command: cd ~/ai-start-scripts/llama && ./run-model.sh -model-family mistra5 -split layer -port {port} -host {host} -ctx {context}{kv8}{mtp}
         options:            # the {…} in the commands above
           context:          # tokens: the radio buttons show the ids
             legend: Context
