@@ -288,7 +288,7 @@ tabs:
           timeout: 60
       - id: llama-server         # llama.cpp llama-server
         label: Llama.cpp
-        description: "Models: Qwen4-35B-A3B UD-IQ4_XS"
+        description: "Models: Qwen4"
         variants_legend: Model
         port: 8000          # the --port of run-qwen4-llama-mac.sh and the port the app scrapes
         stop_before_run: true
