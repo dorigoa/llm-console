@@ -25,6 +25,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import codegen, languages
 from .config import Config, Section, Tab, load_config
 from .jobs import CheckFailed, Conflicting, JobManager, SectionBusy, stop_steps
 from .metrics import TIMEOUT, MetricsPoller
@@ -45,6 +46,13 @@ class RunRequest(BaseModel):
     variant: str
     # Option id -> choice id; an option left out takes its default.
     options: dict[str, str] = Field(default_factory=dict)
+
+
+class GenerateRequest(BaseModel):
+    # What the engine is asked to write.
+    prompt: str
+    # The stem of the file the code is saved as ("code" -> code.py).
+    stem: str = "code"
 
 
 def _env_flag(name: str) -> bool:
@@ -141,8 +149,10 @@ def _config_view(config: Config, dry_run: bool) -> dict:
 
 
 def create_app(config_path: str | os.PathLike | None = None, runner: Runner | None = None,
-               metrics_client: httpx.AsyncClient | None = None) -> FastAPI:
-    """metrics_client: how the live lines reach the engines (tests pass a mock transport)."""
+               metrics_client: httpx.AsyncClient | None = None,
+               gen_client: httpx.AsyncClient | None = None) -> FastAPI:
+    """metrics_client and gen_client: how the app reaches the engines (tests pass a
+    mock transport). The live lines use the first, code generation the second."""
     _setup_logging()
     config = load_config(config_path)
     if runner is None:
@@ -155,6 +165,9 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
     # The live lines only read the engines' own endpoints: they run in dry-run too.
     poll_metrics = os.environ.get("LLM_CONSOLE_METRICS", "1").strip().lower() not in ("0", "false", "no")
     poller = MetricsPoller(config, metrics_client or httpx.AsyncClient(timeout=TIMEOUT))
+    # Code generation: a longer timeout than the live lines (the engine writes the
+    # code token by token).
+    gen = gen_client or httpx.AsyncClient(timeout=codegen.GEN_TIMEOUT)
     log.info("llm-console: %d tabs, %s, live metrics for %d sections%s", len(config.tabs),
              "DRY-RUN" if dry_run else "ssh", len(poller.readers), "" if poll_metrics else " (off)")
 
@@ -169,11 +182,13 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
             await poller.client.aclose()
+            await gen.aclose()
 
     app = FastAPI(title="llm-console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.config = config
     app.state.jobs = jobs
     app.state.metrics = poller
+    app.state.gen = gen
 
     @app.middleware("http")
     async def revalidate(request: Request, call_next):
@@ -262,6 +277,38 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
         except SectionBusy as exc:
             raise busy(exc) from None
         return {"job_id": job.id, "job": job.to_dict()}
+
+    @app.post("/api/sections/{tab_id}/{section_id}/generate",
+              dependencies=[Depends(require_csrf_header)])
+    async def generate(tab_id: str, section_id: str, body: GenerateRequest) -> dict:
+        """Ask the section's engine to write code for the prompt.
+
+        Returns the code and what it is: the recognized language, the file
+        extension that goes with it and a file name to save it as. The page
+        downloads it from here (it keeps no code of its own).
+        """
+        tab, section = find_section(tab_id, section_id)
+        base_url = section.base_url
+        if base_url is None:
+            raise HTTPException(400, "No engine endpoint for this section")
+        if not body.prompt.strip():
+            raise HTTPException(400, "Empty prompt")
+        try:
+            answer = await codegen.generate(gen, base_url, body.prompt)
+        except codegen.EngineError as exc:
+            raise HTTPException(502, exc.message) from None
+        except httpx.TimeoutException:
+            raise HTTPException(504, "The engine took too long to answer") from None
+        except httpx.TransportError:
+            raise HTTPException(502, "The engine did not answer") from None
+        analysis = languages.analyze(answer, stem=body.stem)
+        return {
+            "code": analysis["code"],
+            "language": analysis["language"],
+            "label": analysis["label"],
+            "extension": analysis["extension"],
+            "filename": analysis["filename"],
+        }
 
     @app.get("/api/jobs/{job_id}")
     async def get_job(job_id: str) -> dict:

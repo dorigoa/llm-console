@@ -434,6 +434,17 @@ class Section(_Model):
         host, port = _host_port(url)
         return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
+    @property
+    def base_url(self) -> str | None:
+        """The engine's root URL (scheme://host:port): /v1/models and
+        /v1/chat/completions live under it. The metrics URL's, else the ready URL's."""
+        if self.metrics:
+            return self.metrics.url
+        if self.ready:
+            parts = urlsplit(self.ready.url)
+            return f"{parts.scheme}://{parts.netloc}"
+        return None
+
 
 class Tab(_Model):
     id: Ident
