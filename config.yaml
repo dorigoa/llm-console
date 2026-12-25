@@ -38,7 +38,7 @@ tabs:
     sections:
       - id: llama-server
         label: Llama.cpp
-        description: "Models: Qwen3.8-27B · Gemma-4-31B-it · Qwen4-35B-A3B"
+        description: "Models: Qwen3.8 · Qwen4 · Gemma-4 · Mistral 5"
         variants_legend: Model
         port: 8000          # the -port of the scripts and the port the app scrapes
         # run-model.sh -model-family <qwen4|qwen3|gemma> [-quant-model] starts llama-server
@@ -138,7 +138,7 @@ tabs:
           timeout: 600      # seconds: loading a model takes ~10-25 s when cached
       - id: strata
         label: Strata
-        description: "Models: Qwen3.8-Flash-Next · Qwen4-35B-A3B"
+        description: "Models: Qwen3.8-Flash-Next · Qwen4"
         port: 8000          # the --port of run-strata.sh, and the port the app scrapes
         # The same port llama-server uses: the two exclude each other. run-strata.sh
         # takes --host: {host} is the address of the host of the tab, replaced at load;
