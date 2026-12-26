@@ -159,8 +159,10 @@ tabs:
               else if (ctx == 786432) ctx_label="768k";
               else if (ctx == 1048576) ctx_label="1024k";
               if (variant != "" && ctx_label != "") {
+                # mtp is the physical state (on with --spec-type draft-mtp), but
+                # the option id is inverted: "on" adds -no-mtp, "off" leaves MTP on.
                 printf "{\"variant\":\"%s\",\"options\":{\"context\":\"%s\",\"kv8\":\"%s\",\"mtp\":\"%s\"}}\n",
-                       variant, ctx_label, (kv == "q8_0" ? "on" : "off"), mtp;
+                       variant, ctx_label, (kv == "q8_0" ? "on" : "off"), (mtp == "on" ? "off" : "on");
                 found=1; exit
               }
             }
