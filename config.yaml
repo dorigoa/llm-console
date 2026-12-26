@@ -127,6 +127,44 @@ tabs:
         # Strata and llama-server use the same GPUs and port 8000: Run is refused
         # (the page says to stop the other first) while the other one is on.
         running: pgrep -x llama-server >/dev/null
+        # Startup recovery: read the actual server command line and map its model,
+        # context, KV cache and MTP settings back to the ids in this file.
+        status: |
+          ps -eo args= | awk '
+            /\/opt\/llama.cpp\/[l]lama-server( |$)/ {
+              seen=1; alias=""; model=""; ctx=""; kv=""; mtp="off";
+              for (i=1; i<=NF; i++) {
+                if ($i == "--alias") alias=$(i+1);
+                else if ($i == "-m") model=$(i+1);
+                else if ($i == "-c") ctx=$(i+1);
+                else if ($i == "--cache-type-k") kv=$(i+1);
+                else if ($i == "--spec-type" && $(i+1) == "draft-mtp") mtp="on";
+              }
+              sub(/^.*\//, "", model);
+              variant="";
+              if (alias == "qwen3" && model ~ /UD-Q8_K_XL/) variant="qwen-q8";
+              else if (alias == "qwen3" && model ~ /UD-Q4_K_XL/) variant="qwen-q4";
+              else if (alias == "qwen4" && model ~ /UD-Q8_K_XL/) variant="qwen4_q8";
+              else if (alias == "qwen4" && model ~ /UD-Q6_K_XL/) variant="qwen4_q6";
+              else if (alias == "gemma4" && model ~ /UD-Q8_K_XL/) variant="gemma-q8";
+              else if (alias == "gemma4" && model ~ /UD-Q4_K_XL/) variant="gemma-q4";
+              else if (alias == "mistral5" && model ~ /UD-Q8_K_XL/) variant="mistral-q8";
+              else if (alias == "mistral5" && model ~ /MXFP4|UD-Q4_K_XL/) variant="mistral-q4";
+              ctx_label="";
+              if (ctx == 32768) ctx_label="32k";
+              else if (ctx == 65536) ctx_label="64k";
+              else if (ctx == 131072) ctx_label="128k";
+              else if (ctx == 262144) ctx_label="256k";
+              else if (ctx == 524288) ctx_label="512k";
+              else if (ctx == 786432) ctx_label="768k";
+              else if (ctx == 1048576) ctx_label="1024k";
+              if (variant != "" && ctx_label != "") {
+                printf "{\"variant\":\"%s\",\"options\":{\"context\":\"%s\",\"kv8\":\"%s\",\"mtp\":\"%s\"}}\n",
+                       variant, ctx_label, (kv == "q8_0" ? "on" : "off"), mtp;
+                found=1; exit
+              }
+            }
+            END { if (found) exit 0; exit(seen ? 2 : 1) }'
         exclusive_with: [strata]
         # Live line: /slots (phase, tokens so far) and /metrics (MTP drafts).
         metrics: { kind: llama-server, url: "http://{host}:{port}" }
@@ -220,6 +258,31 @@ tabs:
         running: >-
           out=$(~/.local/bin/strata launch --status 2>/dev/null) || exit 2;
           printf '%s\n' "$out" | grep -qE ': (starting|ready) at '
+        # The native JSON status names each launch `<model>-<context>`. With a
+        # running launch Strata also prints human lines after the first JSON line.
+        status: |
+          out=$(~/.local/bin/strata launch --status --output json 2>/dev/null) || exit 2;
+          status=$(printf '%s\n' "$out" | head -n 1 | jq -c '
+            .running // [] |
+            map(select(.state == "ready" and .port == {port})) |
+            .[0] as $r |
+            if $r == null then empty
+            else
+              ($r.name | ascii_downcase) as $name |
+              [
+                ({"iq4_xs-v31":"iq4", "q4_k_xl":"q4", "q5_k_xl":"q5",
+                  "q6_k_xl":"q6", "q8_k_xl":"q8", "qwen4-q4":"qwen4_q4",
+                  "qwen4-q6":"qwen4_q6", "qwen4-q8":"qwen4_q8"} | to_entries[]) as $v |
+                (["128k", "256k", "512k", "768k", "1m"] | .[]) as $c |
+                select($name == ($v.key + "-" + $c)) |
+                {variant: $v.value, options: {context: $c}}
+              ] |
+              if length == 0 then error("unknown Strata launch")
+              elif length == 1 then .[0]
+              else error("ambiguous Strata status") end
+            end') || exit 2;
+          [ -n "$status" ] || exit 1;
+          printf '%s\n' "$status"
         exclusive_with: [llama-server]
         # Live line: /metrics in JSON (what Strata's Monitor shows).
         metrics: { kind: strata, url: "http://{host}:{port}" }
@@ -277,6 +340,33 @@ tabs:
         stop: ~/ai-start-scripts/turboff/stop.sh
         # [/]: the pattern does not match the text of this very command.
         running: pgrep -f '[/]TurboFieldfareServer( |$)' >/dev/null
+        # The server receives the .gturbo directory and --max-context; map both
+        # back to the variant and context ids used by the Run dialog.
+        status: |
+          ps -axo command= | awk '
+            /[T]urboFieldfareServer( |$)/ {
+              seen=1; model=""; ctx="";
+              for (i=1; i<=NF; i++) {
+                if ($i == "--model") model=$(i+1);
+                else if ($i == "--max-context") ctx=$(i+1);
+              }
+              sub(/^.*\//, "", model); sub(/\.gturbo$/, "", model);
+              variant="";
+              if (model == "gemma4-8bit") variant="gemma-q8";
+              else if (model == "gemma4") variant="gemma-q4";
+              else if (model == "qwen36") variant="qwen36-q4";
+              else if (model == "qwen4") variant="qwen4-q4";
+              ctx_label="";
+              if (ctx == 524288) ctx_label="512k";
+              else if (ctx == 262144) ctx_label="256k";
+              else if (ctx == 131072) ctx_label="128k";
+              else if (ctx == 65536) ctx_label="64k";
+              if (variant != "" && ctx_label != "") {
+                printf "{\"variant\":\"%s\",\"options\":{\"context\":\"%s\"}}\n", variant, ctx_label;
+                found=1; exit
+              }
+            }
+            END { if (found) exit 0; exit(seen ? 2 : 1) }'
         exclusive_with: [llama-server, splash]
         # The engine's own log: a new turboff-<timestamp>.log per Run; the Output
         # window tails the newest one live.

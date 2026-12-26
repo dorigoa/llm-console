@@ -218,8 +218,15 @@ class SectionCard {
 
   async loadLastJob() {
     if (!this.section.can_run && !this.section.can_stop) return;
-    const res = await api("GET", `${this.base}/job`).catch(() => null);
-    if (res && res.ok && res.data.job) this.showJob(res.data.job);
+    this.pending = true;
+    this.refreshButtons();
+    try {
+      const res = await api("GET", `${this.base}/job`).catch(() => null);
+      if (res && res.ok && res.data.job) this.showJob(res.data.job);
+    } finally {
+      this.pending = false;
+      this.refreshButtons();
+    }
   }
 
   // Labels of the sections that cannot be on together with this one.

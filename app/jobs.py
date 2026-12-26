@@ -1,12 +1,14 @@
 """Jobs: one Run or Stop of a section, run in the background over ssh.
 
-Kept in memory only (lost when the container restarts). One job at a time per
-section: a second Run/Stop while one is running is refused (SectionBusy -> 409).
+Kept in memory only (lost when the container restarts); startup recovery probes
+running engines again. One job at a time per section: a second Run/Stop while one
+is running is refused (SectionBusy -> 409).
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import shlex
 import uuid
@@ -23,6 +25,8 @@ log = logging.getLogger("llm_console")
 OUTPUT_LINES = 200
 # Seconds for a `running` check (strata launch --status takes ~0.4 s over ssh).
 CHECK_TIMEOUT = 20
+# Startup recovery is read-only and must not hold up the page for long.
+STATUS_TIMEOUT = 20
 
 
 class JobState(StrEnum):
@@ -176,6 +180,7 @@ class JobManager:
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._last: dict[tuple[str, str], Job] = {}
         self._tasks: set[asyncio.Task] = set()
+        self.recovering = False
         # Check + start of a Run of an exclusive section, one at a time: two Runs of
         # sections that exclude each other cannot both pass the check.
         self._exclusive = asyncio.Lock()
@@ -185,6 +190,88 @@ class JobManager:
 
     def last(self, tab_id: str, section_id: str) -> Job | None:
         return self._last.get((tab_id, section_id))
+
+    async def recover_running(self) -> None:
+        """Recreate Run labels for engines that are already serving after a restart.
+
+        A status command is optional. Sections with one variant and no options can
+        use their existing `running` check instead; for every other section a wrong
+        guess is worse than an empty label, so those sections are skipped.
+        """
+        self.recovering = True
+        try:
+            await asyncio.gather(*(
+                self._recover_one(tab, section)
+                for tab in self.config.tabs for section in tab.sections if section.can_run
+            ))
+        finally:
+            self.recovering = False
+
+    async def _recover_one(self, tab: Tab, section: Section) -> None:
+        if self.running_job(tab.id, section.id):
+            return
+        command = section.status
+        fallback = False
+        if not command:
+            if not section.running or len(section.variants) != 1 or section.options:
+                return
+            command = section.running
+            fallback = True
+        host = self.config.hosts[tab.host]
+        argv = build_ssh_argv(self.config.ssh, host, command)
+        try:
+            exit_code, output = await self.runner.probe(argv, STATUS_TIMEOUT)
+        except Exception as exc:
+            log.warning("recover %s/%s: %s", tab.id, section.id, exc)
+            return
+        if exit_code == 1:
+            return
+        if exit_code != 0:
+            log.warning("recover %s/%s: status exit %s", tab.id, section.id, exit_code)
+            return
+        try:
+            if fallback:
+                variant = next(iter(section.variants))
+                chosen = section.choose({}, variant)
+            else:
+                variant, chosen = self._status(section, output)
+        except (TypeError, ValueError) as exc:
+            log.warning("recover %s/%s: invalid status: %s", tab.id, section.id, exc)
+            return
+
+        now = _now()
+        job = Job(tab=tab.id, section=section.id, action="run", variant=variant,
+                  host=f"{host.user}@{host.address}", options=chosen,
+                  state=JobState.SUCCEEDED, exit_code=0, started_at=now, ended_at=now)
+        job.output.append("Recovered from remote engine status")
+        self._jobs[job.id] = job
+        self._last[(tab.id, section.id)] = job
+        self._trim()
+        log.info("recovered %s/%s: %s %s", tab.id, section.id, variant, chosen)
+
+    @staticmethod
+    def _status(section: Section, output: list[str]) -> tuple[str, dict[str, str]]:
+        """Read and validate the one-line JSON contract of `status`."""
+        data = None
+        for line in reversed(output):
+            if not line.strip():
+                continue
+            try:
+                candidate = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(candidate, dict):
+                data = candidate
+                break
+        if data is None:
+            raise ValueError("status did not print a JSON object")
+        variant = data.get("variant")
+        options = data.get("options", {})
+        if variant not in section.variants:
+            raise ValueError(f"unknown variant {variant!r}")
+        if not isinstance(options, dict) or set(options) != set(section.options):
+            raise ValueError("status must return every option, including unchecked checkboxes")
+        return variant, section.choose(options, variant)
 
     def running_job(self, tab_id: str, section_id: str) -> Job | None:
         job = self._last.get((tab_id, section_id))

@@ -242,8 +242,8 @@ class Section(_Model):
     # after the variants; every variant command must contain {<option id>}.
     options: dict[Ident, Option] = Field(default_factory=dict)
     # TCP port the engine of this section listens on. Write {port} in the variant
-    # commands, in the `ready` and `metrics` URLs (and in `stop` or `running` if
-    # they need it) instead of the number: it is replaced here, once, at load.
+    # commands, in the `ready` and `metrics` URLs (and in `stop`, `running` or
+    # `status` if they need it) instead of the number: it is replaced here, once, at load.
     # The ready and metrics URLs must use it, so the app scrapes the very port the
     # command starts the engine on (see _substitute_port).
     port: int | None = Field(default=None, ge=1, le=65535)
@@ -258,6 +258,11 @@ class Section(_Model):
     # anything else = could not tell. Needed when another section lists this one
     # in exclusive_with.
     running: str | None = None
+    # Optional command used at startup to recover a running engine. Exit 0 means
+    # running and stdout is one JSON object: {"variant": id, "options": {id: choice}}.
+    # Exit 1 means off; anything else means that the status cannot be determined.
+    # The options must be complete, including "off" for an unchecked checkbox.
+    status: str | None = None
     # Sections of the same tab that cannot be on together with this one (same GPUs,
     # same port): Run is refused, and the page says to stop them first, while one
     # of them is on or has an operation in progress.
@@ -289,7 +294,7 @@ class Section(_Model):
         """
         # (text, what to call it in an error), every place {port} may appear.
         texts = [(t, f"the {name} command") for t, name in
-                 [(self.stop, "stop"), (self.running, "running")] if t]
+                 [(self.stop, "stop"), (self.running, "running"), (self.status, "status")] if t]
         texts += [(v.command, f"the command of variant {variant_id!r}")
                   for variant_id, v in self.variants.items()]
         scraped = []
@@ -318,7 +323,7 @@ class Section(_Model):
                                      f"(the port of the section is {self.port})")
 
         value = str(self.port)
-        for name in ("stop", "running"):
+        for name in ("stop", "running", "status"):
             text = getattr(self, name)
             if text and PORT in text:
                 setattr(self, name, text.replace(PORT, value))
@@ -500,7 +505,7 @@ class Config(_Model):
         for tab in self.tabs:
             address = self.hosts[tab.host].address
             for section in tab.sections:
-                for name in ("stop", "running"):
+                for name in ("stop", "running", "status"):
                     text = getattr(section, name)
                     if text and HOST in text:
                         setattr(section, name, text.replace(HOST, address))

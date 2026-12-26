@@ -53,6 +53,11 @@ Design notes and decisions (in Italian): [PLAN.md](PLAN.md).
   An engine counts as on when it answers the way that kind of engine does. Engines that share a port
   tell each other apart that way: llama-server and Strata on the PC, and the Mac engines on port 8000.
   See [Live metrics](#live-metrics).
+- At startup the app also scans engines that are already running. Sections with
+  `status` recover their exact variant and options from that command; a section
+  with one variant and no options can use `running` instead. Recovered engines get
+  the same “is ready to serve requests” label as a completed Run. The scan is
+  read-only and does not create or stop a remote job.
 
 ## Install on Linux from scratch
 
@@ -154,7 +159,7 @@ Both files are tracked by git. Your edits stay local, and updates keep them; see
 - The public key in `~/.ssh/authorized_keys` of the configured user (step 4).
 - The scripts and commands named in `config.yaml`.
 - For the llama-server checks in the example config: `curl`, `ss` (iproute2), `pgrep` (procps) and
-  `killall` (psmisc).
+  `killall` (psmisc). The startup status checks in the example config also use `ps`, `awk` and `jq`.
 - For Strata: `~/.local/bin/strata`.
 - On the Mac of the example config:
   - `~/ai-start-scripts/turboff/run-turboff.sh` and `stop.sh`, `~/ai-start-scripts/llama/run-qwen4-llama-mac.sh`
@@ -310,6 +315,7 @@ fields:
 | `run_timeout`, `stop_timeout` | Seconds before a step is killed. |
 | `ready: {url, process, timeout}` | A Run succeeds only once `url` answers 2xx (e.g. `/v1/models`). See below for `process`. |
 | `running` | Remote command telling whether the engine is on: exit 0 = on, 1 = off, anything else = cannot tell. |
+| `status` | Optional read-only command used at startup to recover a running engine. Exit 0 means running and stdout must be one JSON object, `{"variant": "<id>", "options": {"<option>": "<choice>"}}`; exit 1 means off, anything else means unknown. Return every option, including `"off"` for an unchecked checkbox. The app validates the ids against this file before showing the recovered label. |
 | `exclusive_with: [id, …]` | Sections of the same tab that cannot be on together with this one; each needs `running`. While one of them is on, or has a job running, Run is refused and the page says to stop it first. |
 | `metrics: {kind, url}` | The card's live line. `kind` is `llama-server`, `strata`, `turbofieldfare` or `splash`; `url` is the engine's root, e.g. `http://192.168.1.200:8000`. See [Live metrics](#live-metrics). The card's header shows its host and port (or those of `ready`'s `url`, without `metrics`). |
 

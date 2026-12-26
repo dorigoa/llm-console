@@ -171,12 +171,21 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
     log.info("llm-console: %d tabs, %s, live metrics for %d sections%s", len(config.tabs),
              "DRY-RUN" if dry_run else "ssh", len(poller.readers), "" if poll_metrics else " (off)")
 
+    recovery_task: asyncio.Task | None = None
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        nonlocal recovery_task
         task = asyncio.create_task(poller.run(), name="metrics") if poll_metrics and poller.readers else None
+        recovery_task = asyncio.create_task(jobs.recover_running(), name="recovery")
         try:
             yield
         finally:
+            if recovery_task:
+                recovery_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await recovery_task
+                recovery_task = None
             if task:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -238,6 +247,8 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
               dependencies=[Depends(require_csrf_header)])
     async def run(tab_id: str, section_id: str, body: RunRequest) -> dict:
         tab, section = find_section(tab_id, section_id)
+        if recovery_task is not None and not recovery_task.done():
+            raise HTTPException(409, "Engine status is being recovered; try again")
         if not section.can_run:
             raise HTTPException(400, "Run is not configured for this section")
         if body.variant not in section.variants:
@@ -270,6 +281,8 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
               dependencies=[Depends(require_csrf_header)])
     async def stop(tab_id: str, section_id: str) -> dict:
         tab, section = find_section(tab_id, section_id)
+        if recovery_task is not None and not recovery_task.done():
+            raise HTTPException(409, "Engine status is being recovered; try again")
         if not section.can_stop:
             raise HTTPException(400, "Stop is not configured for this section")
         try:
@@ -325,6 +338,11 @@ def create_app(config_path: str | os.PathLike | None = None, runner: Runner | No
     @app.get("/api/sections/{tab_id}/{section_id}/job")
     async def last_job(tab_id: str, section_id: str) -> dict:
         find_section(tab_id, section_id)
+        if recovery_task is not None:
+            try:
+                await asyncio.shield(recovery_task)
+            except Exception as exc:
+                log.warning("engine recovery failed: %s", exc)
         job = jobs.last(tab_id, section_id)
         return {"job": job.to_dict() if job else None}
 
